@@ -173,6 +173,8 @@ if ( $troubleshooting ?? false) {
 	"dockerUpdatePatch",
 	"macvlan",
 	"legacyMyServers",
+	"swapUnlimitedForContainers",
+	"swapfileMovable",
 //	"checkRealtek",
 	"macvlanfix",
 	"dockerPatch6812",

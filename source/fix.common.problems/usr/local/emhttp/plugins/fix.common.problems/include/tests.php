@@ -2465,4 +2465,117 @@ function TSHostMode() {
     }
   }
 }
+##################################################################################
+# Swap helpers for the two swap checks below.                                    #
+##################################################################################
+
+# Active swap areas from /proc/swaps: [ ['path'=>, 'type'=>'file'|'partition'|..., 'size'=>kB], ... ]
+# The kernel writes a space, tab, newline or backslash in a path as an octal escape (\040), so decode it.
+function fcpActiveSwaps() {
+  $swaps = array();
+  $lines = @file("/proc/swaps",FILE_IGNORE_NEW_LINES);
+  if ( ! is_array($lines) ) return $swaps;
+  array_shift($lines);  # header
+  foreach ($lines as $line) {
+    $f = preg_split("/\s+/",trim($line));
+    if ( count($f) < 3 ) continue;
+    $path = preg_replace_callback("/\\\\([0-7]{3})/",function($m){ return chr(octdec($m[1])); },$f[0]);
+    $swaps[] = array("path"=>$path,"type"=>$f[1],"size"=>(int)$f[2]);
+  }
+  return $swaps;
+}
+
+# Would the mover move this path? Same rules as Swap Manager's mover_check (utils.sh, sognix/unraid-swap-manager),
+# whose idea this is: a share with "Use cache" yes moves what is on its pool, and one with prefer moves what is on
+# the array (or, with a secondary pool, on that pool). A hidden top-level folder such as /mnt/cache/.swap is not a share.
+# Returns the share name when it would be moved, "" when not.
+function fcpMoverMovesPath($path) {
+  $parts = explode("/",$path);   # "", mnt, <pool or disk>, <share>, ...
+  if ( count($parts) < 5 || $parts[1] != "mnt" || $parts[3] == "" || $parts[3][0] == "." ) return "";
+  $root = $parts[2];
+  $share = $parts[3];
+  $cfgFile = "/boot/config/shares/$share.cfg";
+  if ( ! is_file($cfgFile) ) return "";
+  $cfg = @parse_ini_file($cfgFile);
+  if ( ! is_array($cfg) ) return "";
+  $use = $cfg['shareUseCache'] ?? "";
+  $pool = $cfg['shareCachePool'] ?? "";
+  $pool2 = $cfg['shareCachePool2'] ?? "";
+  if ( $use == "yes" ) return ( $pool != "" && $root == $pool ) ? $share : "";
+  if ( $use == "prefer" ) {
+    if ( $pool2 != "" ) return ( $root == $pool2 ) ? $share : "";
+    return ( preg_match("/^disk[0-9]+$/",$root) ) ? $share : "";
+  }
+  return "";
+}
+
+##################################################################################
+# Check for an active swapfile that the mover would move away. Swap Manager and #
+# similar plugins keep it out of the mover; a share setting changed later can   #
+# make it movable again, and the mover then pulls the file from under swapon.   #
+##################################################################################
+
+function swapfileMovable() {
+  foreach ( fcpActiveSwaps() as $swap ) {
+    $file = "";
+    if ( $swap['type'] == "file" ) {
+      $file = $swap['path'];
+    } elseif ( preg_match("#^/dev/(loop[0-9]+)$#",$swap['path'],$m) ) {
+      # swap on a loop device: the file behind it is what the mover moves
+      $backing = trim(@file_get_contents("/sys/block/{$m[1]}/loop/backing_file"));
+      $file = preg_replace("/ \(deleted\)$/","",$backing);
+    }
+    if ( $file == "" ) continue;   # zram, partitions, logical volumes: not a file
+    $share = fcpMoverMovesPath($file);
+    if ( $share == "" ) continue;
+    $parts = explode("/",$file);
+    $hidden = "/mnt/{$parts[2]}/.swap";
+    addError("Swap file <b>".htmlspecialchars($file)."</b> can be moved by the mover","Share <b>".htmlspecialchars($share)."</b> has a mover action that moves files in <b>/mnt/{$parts[2]}</b>, and the swap file is one of them. A file the mover moves while it is in use as swap can stall the server or lose the swap. Move the swap file to a hidden top-level folder, which the mover never touches (ex. <b>$hidden/swapfile</b>), or set the share to have no secondary storage. ".addLinkButton("$share Settings","/Shares/Share?name=".rawurlencode($share)));
+  }
+}
+
+##################################################################################
+# Check for swap together with docker containers that have a memory limit but   #
+# unlimited swap, so the limit stops protecting the server: the container can   #
+# grow into all of the swap. Read from the container's cgroup: memory.max is a  #
+# number and memory.swap.max is "max". That stays true for containers created   #
+# while dockerd could not apply swap limits (it stored MemorySwap -1, see       #
+# moby/moby#51480), also after dockerd has been fixed, until they are recreated.#
+# cgroup v1 (booted with unraidcgroup1) has no /sys/fs/cgroup/docker/<id>/      #
+# memory.max, so nothing is ever found there and the check stays silent.        #
+##################################################################################
+
+function swapUnlimitedForContainers() {
+  global $dockerRunning;
+
+  if ( ! $dockerRunning ) return;
+  $swaps = fcpActiveSwaps();
+  if ( ! $swaps ) return;
+
+  $out = (string)shell_exec("timeout 10 docker ps --no-trunc --format ".escapeshellarg("{{.ID}}|{{.Names}}")." 2>/dev/null");
+  $gib = function($bytes) { return round($bytes / 1073741824, 1)." GiB"; };
+  $swapTotal = 0;
+  foreach ($swaps as $swap) $swapTotal += $swap['size'] * 1024;
+
+  $names = array();
+  foreach ( explode("\n",trim($out)) as $line ) {
+    $f = explode("|",$line);
+    if ( count($f) != 2 || ! preg_match("/^[0-9a-f]{64}$/",$f[0]) ) continue;
+    $dir = "/sys/fs/cgroup/docker/{$f[0]}";
+    $max = trim((string)@file_get_contents("$dir/memory.max"));
+    $swapMax = trim((string)@file_get_contents("$dir/memory.swap.max"));
+    if ( ! ctype_digit($max) || $swapMax !== "max" ) continue;
+    $names[] = "<b>".htmlspecialchars($f[1])."</b> (memory limit ".$gib((int)$max).") can use all ".$gib($swapTotal)." of swap";
+  }
+  if ( ! $names ) return;
+
+  # docker info only chooses the explanation
+  $warnings = json_decode((string)shell_exec("timeout 10 docker info --format ".escapeshellarg("{{json .Warnings}}")." 2>/dev/null"),true);
+  $noSupport = is_array($warnings) && preg_grep("/No swap limit support/i",$warnings);
+  if ( $noSupport )
+    $why = "Docker can't apply swap limits here (it reports <b>No swap limit support</b>, because dockerd runs in the root cgroup; see <a href='https://github.com/moby/moby/issues/51480' target='_blank'>moby/moby#51480</a> and <a href='https://github.com/unraid/webgui/pull/2865' target='_blank'>unraid/webgui#2865</a>), so <b>--memory-swap</b> is ignored too (ex. <b>--memory-swap=16g</b> is stored as unlimited). ";
+  else
+    $why = "These containers were created before swap limits worked, or with <b>--memory-swap -1</b>. Recreate the container (Docker tab, Apply in its template) to get Docker's default, or add <b>--memory-swap</b> if -1 was intended (ex. <b>--memory=16g --memory-swap=16g</b> keeps it out of swap). ";
+  addWarning("Docker applications with a memory limit can use all of the swap","Swap is active, and these applications are not held to their memory limit: ".implode(", ",$names).". ".$why.addLinkButton("Docker","/Docker"),"https://docs.docker.com/engine/containers/resource_constraints/#--memory-swap-details");
+}
 ?>
