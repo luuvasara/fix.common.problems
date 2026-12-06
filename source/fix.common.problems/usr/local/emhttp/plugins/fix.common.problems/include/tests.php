@@ -2182,6 +2182,202 @@ function unknownPluginInstalled() {
   }
 }
 
+#######################################################################
+# Commands such as python3 that a plugin put on the server and that   #
+# other plugins use.  Unraid does not ship python3, so it comes from  #
+# whichever plugin installed it, often as a side effect, and removing #
+# that plugin removes the command for every other plugin using it.    #
+# Read-only: pkgtools records, .plg files and the plugins' own web    #
+# folders, all in RAM or on the flash drive (no array disk is read).  #
+#######################################################################
+
+# pkgtools records: package name => [location, file list as text]
+function fcpPackageRecords() {
+  static $records = null;
+
+  if ( $records !== null ) return $records;
+  $records = array();
+  foreach (glob("/var/lib/pkgtools/packages/*") ?: array() as $file) {
+    $text = @file_get_contents($file);
+    if ( $text === false ) continue;
+    $location = preg_match("/^PACKAGE LOCATION: *(.*)$/m",$text,$matches) ? trim($matches[1]) : "";
+    $records[basename($file)] = array("location"=>$location,"text"=>"\n$text\n");
+  }
+  return $records;
+}
+
+# The installed .plg that a package came from, judged by the folder of its
+# PACKAGE LOCATION (/boot/config/plugins/<folder>/...).  "" when not a plugin.
+function fcpPluginOfPackage($location) {
+  if ( ! preg_match("#^/boot/config/plugins/([^/]+)/#",$location,$matches) ) return "";
+  $folder = $matches[1];
+  if ( is_file("/var/log/plugins/$folder.plg") ) return "$folder.plg";
+  # a .plg named differently from its folder: accept it only when it is the one .plg naming that folder
+  $found = array();
+  foreach (glob("/var/log/plugins/*.plg") ?: array() as $plugin) {
+    if ( strpos((string)@file_get_contents($plugin),"/boot/config/plugins/$folder/") !== false ) $found[] = basename($plugin);
+  }
+  return ( count($found) == 1 ) ? $found[0] : "";
+}
+
+# Who provides a command: ["path","plugin","package"], or null when the
+# command is missing or does not come from a plugin
+function fcpCommandProvider($command) {
+  foreach (array("/usr/local/sbin","/usr/sbin","/sbin","/usr/local/bin","/usr/bin","/bin") as $dir) {
+    $path = "$dir/$command";
+    if ( ! is_file($path) ) continue;
+    # Python Toolkit writes wrapper scripts with "# python.toolkit:<instance>:<command>" on line 2
+    $head = @file_get_contents($path,false,null,0,300);
+    if ( $head !== false && preg_match("/^# python\.toolkit:[a-f0-9]+:/m",$head) && is_file("/var/log/plugins/python.toolkit.plg") ) {
+      return array("path"=>$path,"plugin"=>"python.toolkit.plg","package"=>"");
+    }
+    # Package records list the real file (usr/bin/python3.12), not the symlink (python3) doinst.sh makes
+    $names = array_unique(array(ltrim($path,"/"),ltrim(realpath($path) ?: $path,"/")));
+    foreach (fcpPackageRecords() as $package => $record) {
+      foreach ($names as $name) {
+        if ( strpos($record['text'],"\n$name\n") === false ) continue;
+        # Unraid Connect updates Unraid's own dynamix.unraid.net package (node): not a third-party provider
+        if ( startsWith($package,"dynamix.unraid.net-") ) return null;
+        $plugin = fcpPluginOfPackage($record['location']);
+        return $plugin ? array("path"=>$path,"plugin"=>$plugin,"package"=>$package) : null;
+      }
+    }
+    # Unraid's own package records are empty, so a file that no record lists belongs to Unraid
+    return null;
+  }
+  return null;
+}
+
+# Does an installed plugin use a command: its .plg (without the change log) or a script in its web folder
+function fcpPluginUsesCommand($plugin,$command) {
+  $cmd = preg_quote($command,"/");
+  $regex = "/#!\S*(\/|env\s+)$cmd\b|\b(command\s+-v|type|which|hash)\s+$cmd\b|\/usr\/(local\/)?bin\/$cmd\b|(^|[\s;&|(`\"'])$cmd\s+(-\S|[\"'\$\/]|\S+\.(py|pl|js|cjs|mjs)\b)/m";
+  $text = preg_replace("#<CHANGES>.*?</CHANGES>#s","",(string)@file_get_contents("/var/log/plugins/$plugin"));
+  if ( preg_match($regex,$text) ) return true;
+  $folder = "/usr/local/emhttp/plugins/".basename($plugin,".plg");
+  if ( ! is_dir($folder) ) return false;
+  $count = 0;
+  foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder,FilesystemIterator::SKIP_DOTS)) as $file) {
+    if ( ++$count > 500 ) break;
+    if ( ! $file->isFile() || $file->getSize() > 65536 ) continue;
+    $text = @file_get_contents($file->getPathname());
+    if ( $text === false || strpos(substr($text,0,512),"\0") !== false ) continue;
+    if ( preg_match($regex,$text) ) return true;
+  }
+  return false;
+}
+
+function sharedCommandProvidedByPlugin() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  $notInUnraid = array("python3","python","pip3");
+  $providers = array();
+  foreach (array("python3","python","pip3","perl","node") as $command) {
+    $provider = fcpCommandProvider($command);
+    if ( $provider ) $providers[$provider['plugin']][$command] = $provider;
+  }
+  if ( ! $providers ) return;
+
+  $plugins = array();
+  foreach (glob("/var/log/plugins/*.plg") ?: array() as $plugin) {
+    $plugin = basename($plugin);
+    if ( in_array($plugin,array("fix.common.problems.plg","dynamix.plg","unRAIDServer.plg")) ) continue;
+    $plugins[] = $plugin;
+  }
+  foreach ($providers as $provider => $commands) {
+    $users = array();
+    foreach ($commands as $command => $info) {
+      foreach ($plugins as $plugin) {
+        if ( $plugin != $provider && fcpPluginUsesCommand($plugin,$command) ) $users[$plugin][] = $command;
+      }
+    }
+    if ( ! $users ) continue;
+
+    $used = array();
+    foreach ($users as $plugin => $list) $used[] = "<b>$plugin</b> (".implode(", ",$list).")";
+    $usedCommands = array_values(array_unique(call_user_func_array("array_merge",array_values($users))));
+    $from = array();
+    foreach ($usedCommands as $command) $from[] = $commands[$command]['path'].( $commands[$command]['package'] ? " (package ".$commands[$command]['package'].")" : " (wrapper script)");
+    $names = "<b>".implode("</b>, <b>",$usedCommands)."</b>";
+    $missing = array_intersect($usedCommands,$notInUnraid);
+    $base = $missing ? "Unraid does not include ".implode(" or ",$missing).", so on this server it comes from a plugin.  " : "Unraid includes its own copy of ".implode(" and ",$usedCommands).", but the one in use comes from a plugin.  ";
+
+    addOther("Other plugins use $names installed by <b>$provider</b>",
+      $base."<b>$provider</b> installed ".implode(", ",$from).", and these plugins use it too: ".implode(", ",$used).".  Plugins usually delete the packages they installed when they are removed, so removing <b>$provider</b> can remove $names as well, and the plugins above would then stop working until something else provides it".( $missing ? "" : " (Unraid's own copy comes back with the next reboot)" ).".  For example, removing a plugin that brought python3 along for itself also takes python3 away from a monitoring plugin that runs Python scripts.  Nothing needs to change while <b>$provider</b> stays installed; this is here so that you know before removing it.");
+  }
+}
+
+##############################################################
+# Requirements that a plugin's Community Applications entry  #
+# names (Requires / RequiresFile) and that are not met:      #
+# the required file is missing, or the plugin named as the   #
+# requirement is deprecated in Community Applications.       #
+##############################################################
+
+function caRequirementMissing() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  $templates = readJsonFile($fixPaths['templates']);
+  if ( ! is_array($templates['applist'] ?? null) ) { return; }   # unknownPluginInstalled() already reports a failed feed download
+
+  $installed = array();
+  foreach (array_diff(scandir("/var/log/plugins"),array(".","..")) as $plugin) {
+    if ( ! is_file("/var/log/plugins/$plugin") || pathinfo($plugin,PATHINFO_EXTENSION) != "plg" ) continue;
+    # unassignedDevicesPlus() already reports Unassigned Devices Plus without Unassigned Devices
+    if ( $plugin == "unassigned.devices-plus.plg" ) continue;
+    $pluginURL = resolveCAProxyURL(@plugin("pluginURL","/var/log/plugins/$plugin"));   # as updatePluginSupport(), no process per plugin
+    if ( is_string($pluginURL) && $pluginURL ) $installed[strtolower(trim($pluginURL))] = $plugin;
+  }
+
+  $allPlugins = array();
+  foreach ($templates['applist'] as $app) {
+    if ( ! isset($app['Plugin']) ) continue;
+    if ( is_array($app['PluginURL'] ?? null) ) {                  # due to coppit
+      $app['PluginURL'] = $app['PluginURL'][1] ?? "";
+    }
+    if ( is_string($app['PluginURL'] ?? null) && is_string($app['Name'] ?? null) ) $allPlugins[] = $app;
+  }
+
+  foreach ($allPlugins as $app) {
+    $plugin = $installed[strtolower(trim($app['PluginURL']))] ?? "";
+    if ( ! $plugin ) continue;
+    $requires = is_string($app['Requires'] ?? null) ? trim(preg_replace("/\s+/"," ",strip_tags(html_entity_decode(str_replace("<br>"," ",$app['Requires']),ENT_QUOTES)))) : "";
+    $status = caFeedStatus($templates,array($app['PluginURL']));
+    $name = ($status['Name'] ?? "") ?: $plugin;
+    $support = $status['Support'] ?? "";
+    $requiresText = $requires ? "  Its entry in Apps says it requires: <em>".htmlspecialchars($requires,ENT_QUOTES)."</em>." : "";
+
+    # RequiresFile: a path the plugin's author gave as proof that the requirement is installed
+    $requiresFile = is_string($app['RequiresFile'] ?? null) ? trim($app['RequiresFile']) : "";
+    # only plain absolute paths outside /mnt: checking a path on the array could spin up a disk
+    if ( $requiresFile && preg_match("#^/[A-Za-z0-9._/+-]+$#",$requiresFile) && ! startsWith($requiresFile,"/mnt/") && strpos($requiresFile,"..") === false && ! file_exists($requiresFile) ) {
+      addWarning("<b>$plugin</b> is missing something it requires",
+        "<b>$name</b> lists a requirement in Community Applications, and the file that shows it is installed, <b>".htmlspecialchars($requiresFile,ENT_QUOTES)."</b>, does not exist on this server.$requiresText  Without it the plugin may not work, or parts of it may not.  For example, a plugin that adds actions to a UPS plugin names that UPS plugin's file here, and its actions do nothing while that plugin is missing.  Install the requirement from Apps, or remove <b>$plugin</b> if you no longer use it:".addLinkButton("Plugins","/Plugins"),$support);
+    }
+
+    # Requires names a plugin that Community Applications lists as deprecated (every entry of that name)
+    if ( ! $requires ) continue;
+    $deprecated = array();
+    foreach ($allPlugins as $other) {
+      $otherName = $other['Name'];
+      if ( $otherName === $app['Name'] || strlen($otherName) < 4 || isset($deprecated[$otherName]) ) continue;
+      if ( ! preg_match("/(?<![A-Za-z0-9])".preg_quote($otherName,"/")."(?![A-Za-z0-9])/i",$requires) ) continue;
+      $current = false;
+      foreach ($allPlugins as $same) {
+        if ( strcasecmp($same['Name'],$otherName) != 0 ) continue;
+        $sameStatus = caFeedStatus($templates,array($same['PluginURL']));
+        if ( ! $sameStatus || ! ($sameStatus['Deprecated'] || $sameStatus['Blacklist']) ) { $current = true; break; }
+      }
+      $deprecated[$otherName] = ! $current;
+    }
+    $deprecated = array_keys(array_filter($deprecated));
+    if ( ! $deprecated ) continue;
+    $names = "<b>".implode("</b>, <b>",array_map(function($n) { return htmlspecialchars($n,ENT_QUOTES); },$deprecated))."</b>";
+    addOther("<b>$plugin</b> names a deprecated plugin as its requirement",
+      "<b>$name</b> lists a requirement in Community Applications.$requiresText  $names is deprecated in Community Applications, so Apps no longer offers it for new installs, and on a new or rebuilt server that requirement cannot be installed from there.  If <b>$plugin</b> works on this server, nothing needs to change.  If it reports a missing requirement, its support thread says what it needs now.",$support);
+  }
+}
+
 function testDockerOptsIp() {
   global $fixPaths;
 

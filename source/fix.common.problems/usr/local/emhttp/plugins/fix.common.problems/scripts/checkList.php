@@ -55,6 +55,8 @@ $checkList = "
 * Check for email server and recipient addresses set if email notifications are selected
 * Check for plugins installed being blacklisted or deprecated (Moderation.json and the flags in the application feed)
 * Check for plugins installed not being known to Community Applications (implies incompatible)
+* Check for commands (python3, python, pip3, perl, node) installed by one plugin and used by other plugins
+* Check for plugins whose Community Applications requirement (Requires / RequiresFile) is missing or deprecated
 * Check for ad blocker's interfering with unRaid
 * Check for illegal characters in share names
 * Check for docker applications not running in the network mode template author specifies
