@@ -89,6 +89,7 @@ $checkList = "
 * Check for invalid docker template xml's
 * Check for write cache disabled on drives
 * Check for syslog being mirrored to flash drive
+* Check for frequent writes to the USB boot flash (names the folders that changed)
 * Check for UD installed but not UD+
 * Check for unRaid being mitigated against sysdream
 * Check for CA Notifications being enabled
