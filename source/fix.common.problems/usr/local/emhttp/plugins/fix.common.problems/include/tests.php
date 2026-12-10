@@ -1825,6 +1825,85 @@ function flashSyslog() {
   }
 }
 
+###################################################################
+# Check for scrub / balance schedules of a pool or disk that is gone #
+###################################################################
+# The Scrub and Balance schedule forms of a btrfs (zfs) device write /boot/config/plugins/dynamix/{scrub,balance}_<name>.cron
+# and nothing removes that file when the pool is removed or renamed or the disk is reformatted to another file system: the
+# form is no longer shown, and the job still runs, fails and logs nothing (the scripts send all output to /dev/null).
+# The target is read from the command in the file, not from the file name (the name was fixed when the file was written and
+# says nothing about what the command runs now), and compared with Unraid's own configuration (disks.ini and /boot/config/pools), never with what is mounted, so a
+# stopped array does not make a valid schedule look stale. An encrypted file system is "luks:btrfs" there.
+function staleScrubBalanceSchedules() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
+
+  $cronFiles = array_merge(glob("/boot/config/plugins/dynamix/scrub_*.cron") ?: [],glob("/boot/config/plugins/dynamix/balance_*.cron") ?: []);
+  if ( ! $cronFiles ) return;
+  $disks = my_parse_ini_file($fixPaths['disks.ini'],true);
+  if ( ! is_array($disks) || ! $disks ) return;   # no configuration to compare with: report nothing
+
+  $known = [];   # name => file system as configured ("" while not known yet), only for devices that exist
+  foreach ( $disks as $disk ) {
+    $name = $disk['name'] ?? "";
+    $type = $disk['type'] ?? "";
+    if ( $name === "" || ! in_array($type,["Data","Cache"]) ) continue;
+    if ( $type == "Data" && ($disk['status'] ?? "") == "DISK_NP" ) continue;   # slot without a disk
+    $known[$name] = preg_replace("/^luks:/","",$disk['fsType'] ?? "");
+  }
+  foreach ( glob("/boot/config/pools/*.cfg") ?: [] as $poolCfg ) {
+    $name = basename($poolCfg,".cfg");
+    if ( isset($known[$name]) && $known[$name] !== "" && $known[$name] !== "auto" ) continue;   # disks.ini already says which file system
+    $cfg = my_parse_ini_file($poolCfg);
+    $known[$name] = preg_replace("/^luks:/","",$cfg['diskFsType'] ?? ($known[$name] ?? ""));
+  }
+  $mounts = @file("/proc/mounts",FILE_IGNORE_NEW_LINES) ?: [];
+
+  $stale = [];
+  foreach ( $cronFiles as $file ) {
+    foreach ( @file($file,FILE_IGNORE_NEW_LINES) ?: [] as $line ) {
+      if ( ! preg_match("#^[^\#].*/scripts/(btrfs_scrub|btrfs_balance|zfs_scrub)\s+start\s+(\S+)#",$line,$m) ) continue;
+      $need = ($m[1] == "zfs_scrub") ? "zfs" : "btrfs";
+      if ( $need == "zfs" ) {
+        $target = $m[2];
+        if ( strpos($target,"/") !== false ) continue;
+      } else {
+        if ( ! preg_match("#^/mnt/([^/]+)/?$#",$m[2],$t) ) continue;   # not an array disk or pool mount point: not ours to judge
+        $target = $t[1];
+      }
+      $isDisk = (bool)preg_match("/^disk[0-9]+$/",$target);
+      $mounted = false;   # still mounted with the right file system (a pool made outside Unraid's configuration)
+      foreach ( $mounts as $mount ) {
+        $f = explode(" ",$mount);
+        if ( $need == "zfs" ? (($f[0] ?? "") === $target && ($f[2] ?? "") == "zfs") : (($f[1] ?? "") === "/mnt/$target" && ($f[2] ?? "") == "btrfs") ) $mounted = true;
+      }
+      if ( $mounted ) continue;
+      if ( ! isset($known[$target]) ) {
+        $reason = $isDisk ? "$target is not assigned to the array any more" : "the pool $target no longer exists";
+      } elseif ( $known[$target] !== "" && $known[$target] !== "auto" && $known[$target] !== $need ) {
+        $reason = ($isDisk ? "$target" : "the pool $target")." is formatted ".$known[$target]." now, not $need";
+      } else {
+        continue;
+      }
+      $stale[$target]['reason'] = $reason;
+      $stale[$target]['files'][basename($file)] = ($m[1] == "btrfs_balance" ? "balance" : "scrub");
+    }
+  }
+
+  foreach ( $stale as $target => $info ) {
+    $names = array_keys($info['files']);
+    $list = implode(", ",array_map(function($n) { return "<b>".htmlspecialchars($n,ENT_QUOTES)."</b>"; },$names));
+    $remove = "rm -f ".implode(" ",array_map(function($n) { return escapeshellarg("/boot/config/plugins/dynamix/$n"); },$names))." && /usr/local/sbin/update_cron";
+    addWarning("Scrub / balance schedule for <b>".htmlspecialchars($target,ENT_QUOTES)."</b> no longer matches a device",
+      "Unraid still runs the ".implode(" and ",array_unique(array_values($info['files'])))." schedule in $list for ".htmlspecialchars($target,ENT_QUOTES).", but ".htmlspecialchars($info['reason'],ENT_QUOTES).". ".
+      "Each run fails and nothing is written to the log (the job's output goes to /dev/null), so nothing is scrubbed or balanced and nothing says so. ".
+      "Unraid does not remove a schedule when a pool is removed or renamed or a disk is formatted again, and the device's page no longer shows it. ".
+      "To remove it, run this at the command prompt: <b>".htmlspecialchars($remove,ENT_QUOTES)."</b>. ".
+      "Example: a pool removed in 2024 whose weekly scrub kept starting every Sunday and failing since. ".
+      "If the pool or disk is coming back with the same name and file system, ignore this warning; or create it again and set its Scrub / Balance schedule to Disabled, which removes the file."
+    );
+  }
+}
+
 function unassignedDevicesPlus() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
 
