@@ -1975,6 +1975,77 @@ function extraPackages() {
   }
 }
 
+################################################################
+# Check for folders of removed plugins left on the flash drive #
+################################################################
+# "plugin remove" moves the .plg to /boot/config/plugins-removed (the record a reinstall starts from) and leaves
+# /boot/config/plugins/<name>/ alone: only the plugin's own remove step can delete it, and many plugins keep their settings
+# there on purpose. A folder is reported only when a record of a removed plugin points at it (by the record's file name, or
+# by the name inside the record for a plugin whose .plg file is named differently), and no plugin that is installed,
+# waiting for the next boot or failed to install uses that name. Folders Unraid itself uses are never reported.
+# Only the folder name and its size are shown, never what is inside: a plugin folder can hold file names the user chose.
+# Nothing is deleted.
+function removedPluginFolders() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
+
+  $records = glob("/boot/config/plugins-removed/*.plg") ?: [];
+  if ( ! $records ) return;
+
+  # Folder names in use, lower case (the flash drive is FAT: names differ in case only on paper).
+  # Unraid's own folders: the ones its webGUI code reads or writes (dockerMan and the old VM image folders have no code folder of that name).
+  $inUse = array_fill_keys(["dynamix","dockerman","dynamix.vm.manager","dynamix.my.servers","dynamix.apcupsd","dynamix.kvm.manager","virtman"],true);
+  $installed = array_merge(glob("/boot/config/plugins/*.plg") ?: [],glob("/var/log/plugins/*.plg") ?: [],glob("/boot/config/plugins-nextboot/*.plg") ?: [],glob("/boot/config/plugins-error/*.plg") ?: []);
+  foreach ( $installed as $plg ) {
+    $inUse[strtolower(basename($plg,".plg"))] = true;
+  }
+  # This check runs from an installed plugin: if the list does not hold it, the list cannot be trusted, and nothing is reported.
+  if ( ! isset($inUse["fix.common.problems"]) ) return;
+
+  $folders = [];
+  foreach ( [false,true] as $byName ) {   # by the record's file name first, then by the plugin name inside the record
+    foreach ( $records as $record ) {
+      $recordName = basename($record,".plg");
+      if ( isset($inUse[strtolower($recordName)]) ) continue;   # reinstalled since: the record stays behind after a reinstall
+      $folder = $byName ? plugin("name",$record) : $recordName;
+      if ( ! is_string($folder) || $folder === "" || $folder !== basename($folder) || $folder == "." || $folder == ".." ) continue;
+      $path = "/boot/config/plugins/$folder";
+      if ( isset($inUse[strtolower($folder)]) || isset($folders[strtolower($folder)]) ) continue;
+      if ( ! is_dir($path) || is_link($path) || is_dir("/usr/local/emhttp/plugins/$folder") ) continue;   # code of that name is running: in use
+      $folders[strtolower($folder)] = ["folder"=>$folder,"path"=>$path,"record"=>$recordName];
+    }
+  }
+  if ( ! $folders ) return;
+
+  # An installed plugin can keep its folder under the name inside its .plg file rather than its file name. Read those names
+  # only now that there is something to report: before Unraid 7.2 each plugin() call starts the plugin script.
+  foreach ( $installed as $plg ) {
+    $name = plugin("name",$plg);
+    if ( is_string($name) && $name !== "" ) unset($folders[strtolower($name)]);
+  }
+
+  foreach ( $folders as $info ) {
+    $bytes = 0;
+    try {
+      foreach ( new RecursiveIteratorIterator(new RecursiveDirectoryIterator($info['path'],FilesystemIterator::SKIP_DOTS)) as $file ) {
+        if ( $file->isFile() ) $bytes += $file->getSize();
+      }
+      $units = ["bytes","KB","MB","GB"];
+      for ( $u = 0; $bytes >= 1000 && $u < count($units) - 1; $u++ ) $bytes /= 1000;
+      $size = ($u ? sprintf("%.1f",$bytes) : $bytes)." ".$units[$u];
+    } catch (Throwable $e) {
+      $size = "size could not be read";
+    }
+    $folder = htmlspecialchars($info['folder'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
+    $record = htmlspecialchars($info['record'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
+    addOther("Folder of the removed plugin <b>$folder</b> is still on the flash drive",
+      "The plugin was removed".($info['record'] !== $info['folder'] ? " (its file was <b>$record.plg</b>)" : "").", but its folder <b>/boot/config/plugins/$folder</b> ($size) is still on the flash drive.  ".
+      "Removing a plugin does not delete this folder unless the plugin's own remove step does, and many plugins keep it on purpose: it holds their settings, so a reinstall starts with them again.  ".
+      "If you will not reinstall this plugin, you can delete the folder (its settings are then gone), and remove the plugin from Apps - Previous Apps if it is listed there.  ".
+      "If you may reinstall it, keep the folder and ignore this comment.  Fix Common Problems does not delete anything here."
+    );
+  }
+}
+
 function authorizedKeysInGo() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
 

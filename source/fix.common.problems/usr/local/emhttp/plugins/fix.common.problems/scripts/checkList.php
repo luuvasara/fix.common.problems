@@ -95,6 +95,7 @@ $checkList = "
 * Legecy methods of device isolation (6.9+)
 * Network bonding issues
 * Extra packages within /boot/extra
+* Folders of removed plugins still on the flash drive
 * Authorized keys being set up via go file
 * Using reserved names as share names
 * Check for root password set

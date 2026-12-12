@@ -167,6 +167,7 @@ if ( $troubleshooting ?? false) {
 	"shareSpace69",
 	"testTLD",
 	"unknownPluginInstalled",
+	"removedPluginFolders",
 	"testDockerOptsIp",
 	"wrongCachePoolFiles",
 	"corruptFlash",
