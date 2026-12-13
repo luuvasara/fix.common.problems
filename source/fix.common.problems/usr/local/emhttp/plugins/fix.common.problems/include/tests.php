@@ -2037,7 +2037,11 @@ function removedPluginFolders() {
     }
     $folder = htmlspecialchars($info['folder'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
     $record = htmlspecialchars($info['record'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
-    addOther("Folder of the removed plugin <b>$folder</b> is still on the flash drive",
+    $description = "Folder of the removed plugin <b>$folder</b> is still on the flash drive";
+    # Ignore keeps this text as the page reads it back from the button (&amp; is &) and then urldecode()s it (+ is a space),
+    # so a folder name with &, ' or + (all allowed on the flash drive) is kept under another key: that key ignores it too.
+    if ( isset($ignoreList[urldecode(html_entity_decode(strip_tags($description),ENT_QUOTES,'UTF-8'))]) ) $ignoreList[strip_tags($description)] = "true";
+    addOther($description,
       "The plugin was removed".($info['record'] !== $info['folder'] ? " (its file was <b>$record.plg</b>)" : "").", but its folder <b>/boot/config/plugins/$folder</b> ($size) is still on the flash drive.  ".
       "Removing a plugin does not delete this folder unless the plugin's own remove step does, and many plugins keep it on purpose: it holds their settings, so a reinstall starts with them again.  ".
       "If you will not reinstall this plugin, you can delete the folder (its settings are then gone), and remove the plugin from Apps - Previous Apps if it is listed there.  ".
