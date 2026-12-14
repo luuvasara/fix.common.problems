@@ -2000,6 +2000,9 @@ function removedPluginFolders() {
   }
   # This check runs from an installed plugin: if the list does not hold it, the list cannot be trusted, and nothing is reported.
   if ( ! isset($inUse["fix.common.problems"]) ) return;
+  # Code folders of running plugins, lower case too: /usr/local/emhttp is case-sensitive, the flash drive is not.
+  $running = [];
+  foreach ( glob("/usr/local/emhttp/plugins/*",GLOB_ONLYDIR) ?: [] as $dir ) $running[strtolower(basename($dir))] = true;
 
   $folders = [];
   foreach ( [false,true] as $byName ) {   # by the record's file name first, then by the plugin name inside the record
@@ -2010,7 +2013,7 @@ function removedPluginFolders() {
       if ( ! is_string($folder) || $folder === "" || $folder !== basename($folder) || $folder == "." || $folder == ".." ) continue;
       $path = "/boot/config/plugins/$folder";
       if ( isset($inUse[strtolower($folder)]) || isset($folders[strtolower($folder)]) ) continue;
-      if ( ! is_dir($path) || is_link($path) || is_dir("/usr/local/emhttp/plugins/$folder") ) continue;   # code of that name is running: in use
+      if ( ! is_dir($path) || is_link($path) || isset($running[strtolower($folder)]) ) continue;   # code of that name is running: in use
       $folders[strtolower($folder)] = ["folder"=>$folder,"path"=>$path,"record"=>$recordName];
     }
   }
@@ -2037,7 +2040,9 @@ function removedPluginFolders() {
     }
     $folder = htmlspecialchars($info['folder'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
     $record = htmlspecialchars($info['record'],ENT_QUOTES | ENT_SUBSTITUTE,'UTF-8');
-    $description = "Folder of the removed plugin <b>$folder</b> is still on the flash drive";
+    # No HTML tag in the description: the Monitor button of an ignored row passes it on with its tags, and then it does not
+    # match the key Ignore stored.
+    $description = "Folder of the removed plugin $folder is still on the flash drive";
     # Ignore keeps this text as the page reads it back from the button (&amp; is &) and then urldecode()s it (+ is a space),
     # so a folder name with &, ' or + (all allowed on the flash drive) is kept under another key: that key ignores it too.
     if ( isset($ignoreList[urldecode(html_entity_decode(strip_tags($description),ENT_QUOTES,'UTF-8'))]) ) $ignoreList[strip_tags($description)] = "true";
