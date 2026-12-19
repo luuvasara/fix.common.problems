@@ -73,11 +73,18 @@ if ( is_file($fixPaths['templates']) ) {
 	download_url($fixPaths['application-feed-last-updated'],$tempFile);
 	$newList = readJsonFile($tempFile);
 	@unlink($tempFile);
-	if ( ($newList['last_updated_timestamp'] ?: INF) != $updatedTime ) {
-		download_url($fixPaths['application-feed'],$fixPaths['templates']);
-	}
+	$downloadFeed = ( ($newList['last_updated_timestamp'] ?: INF) != $updatedTime );
 } else {
-	download_url($fixPaths['application-feed'],$fixPaths['templates']);
+	$downloadFeed = true;
+}
+
+# A download replaces the cached feed only when it holds an application list, so a failed download leaves the last good feed for the tests
+if ( $downloadFeed ) {
+	$tempFile = randomFile("/tmp/fix.common.problems");
+	download_url($fixPaths['application-feed'],$tempFile);
+	if ( empty(readJsonFile($tempFile)['applist']) || ! @rename($tempFile,$fixPaths['templates']) ) {
+		@unlink($tempFile);
+	}
 }
 
 @unlink($fixPaths['moderation']);
