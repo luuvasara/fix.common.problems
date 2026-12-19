@@ -66,20 +66,18 @@ if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerCont
 
 publish("fixscan",json_encode(array("test"=>"Downloading Support Files"),JSON_UNESCAPED_SLASHES));
 
+# Only the timestamp of the cached feed is kept here.  The decoded feed is large, and every test that needs it reads the file itself
 if ( is_file($fixPaths['templates']) ) {
-	$templates = readJsonFile($fixPaths['templates']);
-	$updatedTime = $templates['last_updated_timestamp'];
+	$updatedTime = readJsonFile($fixPaths['templates'])['last_updated_timestamp'] ?? null;
 	$tempFile = randomFile("/tmp/fix.common.problems");
 	download_url($fixPaths['application-feed-last-updated'],$tempFile);
 	$newList = readJsonFile($tempFile);
 	@unlink($tempFile);
-	if ( ($newList['last_updated_timestamp'] ?: INF) != ($templates['last_updated_timestamp'] ?? null) ) {
+	if ( ($newList['last_updated_timestamp'] ?: INF) != $updatedTime ) {
 		download_url($fixPaths['application-feed'],$fixPaths['templates']);
-		$templates = readJsonFile($fixPaths['templates']);
 	}
 } else {
 	download_url($fixPaths['application-feed'],$fixPaths['templates']);
-	$templates = readJsonFile($fixPaths['templates']);
 }
 
 @unlink($fixPaths['moderation']);
