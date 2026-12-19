@@ -25,6 +25,12 @@ if ( is_file($fixPaths['scanRunning']) && file_exists("/proc/".@file_get_content
 
 file_put_contents($fixPaths['scanRunning'],getmypid());
 
+# Record that this scan started.  The page lists results only after the same record says the scan also finished
+
+$previousScan = readJsonFile($fixPaths['scanStatus']);
+$scanStatus = array("pid"=>getmypid(),"started"=>time());
+writeJsonFile($fixPaths['scanStatus'],$scanStatus);
+
 libxml_use_internal_errors(true);
 
 ##################################################################################################################
@@ -61,6 +67,13 @@ if ( ! ($fixSettings['disableSpinUp'] ?? "") ) { $fixSettings['disableSpinUp'] =
 if ( ! ($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
 if ( ! ($fixSettings['logIgnored'] ?? "") ) { $fixSettings['logIgnored'] = "yes"; }
 if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerContainerCheck'] = "true"; }
+
+if ( isset($previousScan['started']) && ! isset($previousScan['finished']) ) {
+	logger("Fix Common Problems: The previous scan did not finish");
+	if ( ! ($disableNotifications ?? false) && $fixSettings['notifications'] == "all" ) {
+		notify("Fix Common Problems","The previous scan did not finish","Investigate at Settings / User Utilities / Fix Common Problems","","warning");
+	}
+}
 
 # download updated appfeed if necessary
 
@@ -234,4 +247,10 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 		}
 	}
 }
+
+# Last step: record that the scan finished, and which result it left
+
+$scanStatus['finished'] = time();
+$scanStatus['result'] = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
+writeJsonFile($fixPaths['scanStatus'],$scanStatus);
 ?>

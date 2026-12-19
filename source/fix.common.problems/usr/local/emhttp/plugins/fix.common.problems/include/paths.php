@@ -39,4 +39,5 @@ $fixPaths['Traceacknowledge']           = $fixPaths['tempFiles']."/CallTraceFlag
 $fixPaths['MCEacknowledge']             = $fixPaths['tempFiles']."/mceFlag";
 $fixPaths['docker.cfg']                 = "/boot/config/docker.cfg";
 $fixPaths['scanRunning']                = $fixPaths['tempFiles']."/scanRunning";
+$fixPaths['scanStatus']                 = $fixPaths['tempFiles']."/scanStatus.json";         /* written when a scan starts and again as its last step */
 ?>
