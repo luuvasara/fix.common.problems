@@ -159,6 +159,7 @@ if ( $troubleshooting ?? false) {
 	"checkBonding",
 	"checkSameNetwork",
 	"jumboFrames",
+	"aspmNotDisabled",
 //	"extraPackages",
 	"authorizedKeysInGo",
 	"reservedUserName",
