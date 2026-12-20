@@ -176,11 +176,11 @@ if ( $troubleshooting ?? false) {
 //	"checkRealtek",
 	"macvlanfix",
 	"dockerPatch6812",
+	"networkContainerGone",
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
-	"TSHostMode",
-	"networkContainerGone"
+	"TSHostMode"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);
