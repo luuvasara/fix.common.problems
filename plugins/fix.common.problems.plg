@@ -3,7 +3,7 @@
 <!ENTITY name      "fix.common.problems">
 <!ENTITY author    "Lime Technology">
 <!ENTITY version   "2026.12.20">
-<!ENTITY md5       "1ef5e6fe83c68ad67ca50e07f8cea365">
+<!ENTITY md5       "8a8a7d9d52552e4dbee6ea3c8dce800f">
 <!ENTITY launch    "Settings/FixProblems">
 <!ENTITY plugdir   "/usr/local/emhttp/plugins/&name;">
 <!ENTITY github    "unraid/fix.common.problems">
@@ -15,6 +15,7 @@
 <CHANGES>
 ###2026.12.20
 - Fixed: Scans ran out of memory and did not finish due to the size of the application feed
+- Fixed: PHP deprecation warnings when a container has no template
 
 ###2026.10.12
 - Fixed: Recognize Community Applications CDN-proxied plugin URLs when matching the application feed
