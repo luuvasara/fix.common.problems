@@ -1606,7 +1606,14 @@ function templateRequiredFields() {
 
     $configs = $apps[$found[0]]['Config'];
     if ( isset($configs['@attributes']) ) { $configs = [$configs]; }
-    $current = $fields(array_column(array_filter($configs,'is_array'),'@attributes'));
+    $currentConfigs = [];
+    foreach ($configs as $config) {
+      if ( ! is_array($config) || ! is_array($config['@attributes'] ?? null) ) { continue; }
+      # the feed has the value next to the attributes; templates often set the default only there
+      $value = $config['value'] ?? "";
+      $currentConfigs[] = $config['@attributes'] + ['value'=>is_scalar($value) ? (string)$value : ""];
+    }
+    $current = $fields($currentConfigs);
     $savedConfigs = [];
     foreach ($xml->Config as $config) {
       $savedConfigs[] = array_map('strval',iterator_to_array($config->attributes()));
@@ -1614,7 +1621,7 @@ function templateRequiredFields() {
     $saved = $fields($savedConfigs);
     $extra = (string)$xml->ExtraParams;
     # port mappings do nothing on the host's or another container's network
-    $noPorts = preg_match('/^(host|none|container:)/i',trim((string)$xml->Network)) || preg_match('/--(net|network)(=|\s+)[\'"]?(host|none|container:)/',$extra);
+    $noPorts = preg_match('/^((host|none)$|container:)/i',trim((string)$xml->Network)) || preg_match('/--(net|network)(=|\s+)[\'"]?((host|none)([\'"\s]|$)|container:)/',$extra);
     # set through Extra Parameters instead of a field
     $inExtra = function($field) use ($extra) {
       $target = preg_quote($field['target'],"~");
