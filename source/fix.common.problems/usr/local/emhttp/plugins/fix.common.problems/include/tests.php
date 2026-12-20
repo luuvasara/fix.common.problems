@@ -1842,12 +1842,18 @@ function staleScrubBalanceSchedules() {
   $disks = my_parse_ini_file($fixPaths['disks.ini'],true);
   if ( ! is_array($disks) || ! $disks ) return;   # no configuration to compare with: report nothing
 
+  $vars = my_parse_ini_file($fixPaths['var.ini']);
+  $started = ($vars['mdState'] ?? "") == "STARTED";
   $known = [];   # name => file system as configured ("" while not known yet), only for devices that exist
   foreach ( $disks as $disk ) {
     $name = $disk['name'] ?? "";
     $type = $disk['type'] ?? "";
-    if ( $name === "" || ! in_array($type,["Data","Cache"]) ) continue;
-    if ( $type == "Data" && ($disk['status'] ?? "") == "DISK_NP" ) continue;   # slot without a disk
+    if ( $name === "" || ! in_array($type,["Data","Cache","Boot"]) ) continue;
+    if ( $type == "Data" && ($disk['status'] ?? "") == "DISK_NP" ) {   # slot without a disk
+      if ( $started ) continue;
+      $known[$name] = "";   # array stopped: the disks may be in the middle of being assigned again
+      continue;
+    }
     $known[$name] = preg_replace("/^luks:/","",$disk['fsType'] ?? "");
   }
   foreach ( glob("/boot/config/pools/*.cfg") ?: [] as $poolCfg ) {
@@ -1860,12 +1866,18 @@ function staleScrubBalanceSchedules() {
 
   $stale = [];
   foreach ( $cronFiles as $file ) {
+    # Only a file in which every job is stale: the advice is to remove the whole file
+    $active = 0;
+    $inFile = [];
     foreach ( @file($file,FILE_IGNORE_NEW_LINES) ?: [] as $line ) {
-      if ( ! preg_match("#^[^\#].*/scripts/(btrfs_scrub|btrfs_balance|zfs_scrub)\s+start\s+(\S+)#",$line,$m) ) continue;
+      $line = trim($line);
+      if ( $line === "" || $line[0] == "#" ) continue;
+      $active++;
+      if ( ! preg_match("#^.*/scripts/(btrfs_scrub|btrfs_balance|zfs_scrub)\s+start\s+(\S+)#",$line,$m) ) continue;
       $need = ($m[1] == "zfs_scrub") ? "zfs" : "btrfs";
       if ( $need == "zfs" ) {
         $target = $m[2];
-        if ( strpos($target,"/") !== false ) continue;
+        if ( ! preg_match("/^[A-Za-z][A-Za-z0-9_.:-]*$/",$target) ) continue;
       } else {
         if ( ! preg_match("#^/mnt/([^/]+)/?$#",$m[2],$t) ) continue;   # not an array disk or pool mount point: not ours to judge
         $target = $t[1];
@@ -1874,7 +1886,7 @@ function staleScrubBalanceSchedules() {
       $mounted = false;   # still mounted with the right file system (a pool made outside Unraid's configuration)
       foreach ( $mounts as $mount ) {
         $f = explode(" ",$mount);
-        if ( $need == "zfs" ? (($f[0] ?? "") === $target && ($f[2] ?? "") == "zfs") : (($f[1] ?? "") === "/mnt/$target" && ($f[2] ?? "") == "btrfs") ) $mounted = true;
+        if ( $need == "zfs" ? ((($f[0] ?? "") === $target || strpos($f[0] ?? "","$target/") === 0) && ($f[2] ?? "") == "zfs") : (($f[1] ?? "") === "/mnt/$target" && ($f[2] ?? "") == "btrfs") ) $mounted = true;
       }
       if ( $mounted ) continue;
       if ( ! isset($known[$target]) ) {
@@ -1884,8 +1896,12 @@ function staleScrubBalanceSchedules() {
       } else {
         continue;
       }
+      $inFile[] = [$target,$reason,($m[1] == "btrfs_balance" ? "balance" : "scrub")];
+    }
+    if ( count($inFile) != $active ) continue;
+    foreach ( $inFile as [$target,$reason,$job] ) {
       $stale[$target]['reason'] = $reason;
-      $stale[$target]['files'][basename($file)] = ($m[1] == "btrfs_balance" ? "balance" : "scrub");
+      $stale[$target]['files'][basename($file)] = $job;
     }
   }
 
@@ -1898,7 +1914,8 @@ function staleScrubBalanceSchedules() {
       "Each run fails and nothing is written to the log (the job's output goes to /dev/null), so nothing is scrubbed or balanced and nothing says so. ".
       "Unraid does not remove a schedule when a pool is removed or renamed or a disk is formatted again, and the device's page no longer shows it. ".
       "To remove it, run this at the command prompt: <b>".htmlspecialchars($remove,ENT_QUOTES)."</b>. ".
-      "If the pool or disk is coming back with the same name and file system, ignore this warning; or create it again and set its Scrub / Balance schedule to Disabled, which removes the file."
+      "If the pool or disk is coming back with the same name and file system, ignore this warning; or create it again and set its Scrub / Balance schedule to Disabled, which removes the file. ".
+      "If you remove the file and use the name again later, set the schedule again: its page can still show the old one."
     );
   }
 }
