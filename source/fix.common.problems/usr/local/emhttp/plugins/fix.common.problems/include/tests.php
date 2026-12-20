@@ -1833,8 +1833,11 @@ function flashSyslog() {
 # few hundred after others, so a boot-time burst would be read as a daily rate. The previous sample is kept in RAM
 # (tempFiles), never on the flash. Only a FAT-formatted /boot on a USB device is checked: internal boot
 # (7.3+) uses SSD/NVMe/eMMC, which this rate does not describe. The folder names come from file and folder mtimes on
-# the flash inside the measured window.
-function flashWriteRate($maxPerDay=2000,$minWindow=3600) {
+# the flash inside the measured window. A window over the rate with fewer than $minWrites writes gives no verdict yet:
+# one settings Apply, share Apply or Docker template save is about 10 writes, so nine of them in an hour read as more
+# than 2,000 a day. The older sample is kept instead, and a steady writer passes $minWrites within a few scans. Once
+# a window has warned, the following windows are judged by the rate alone, so a known writer shows in every scan.
+function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   global $fixPaths;
 
   $boot = null;
@@ -1865,11 +1868,11 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600) {
   }
   if ( $now - $previous['time'] < $minWindow ) return;   # keep the older sample so the next scan measures a longer window
   $from = $previous;
-  @file_put_contents($stateFile,json_encode($sample));
-
   $seconds = max(1,$now - $from['time']);
   $writes = $sample['writes'] - $from['writes'];
   $perDay = $writes * 86400 / $seconds;
+  if ( $perDay > $maxPerDay && $writes < $minWrites && empty($previous['warned']) ) return;   # too few writes to call it a rate: keep the older sample, the window grows
+  @file_put_contents($stateFile,json_encode($sample));
   if ( $perDay <= $maxPerDay ) return;
 
   # Which folders changed in the window. Unraid OS updates and plugin packages are one-off bursts, not a writer to fix.
@@ -1906,6 +1909,7 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600) {
   $first = $top ? $safe(key($top)) : "unknown folder";
   $since = "since the previous scan at ".date("Y-m-d H:i",$from['time']);
   $mb = round(($sample['sectors'] - $from['sectors']) * 512 / 1048576 * 86400 / $seconds,1);
+  @file_put_contents($stateFile,json_encode($sample + ["warned"=>true]));
 
   addWarning("<b>Boot flash</b> written often (most recent: $first)",
     "The USB boot flash received ".number_format($writes)." writes $since, about ".number_format($perDay)." a day ($mb MB a day). ".
