@@ -585,6 +585,91 @@ function resolveCAProxyURL($url) {
   return $url;
 }
 
+##########################################################################
+# Deprecated / blacklisted state of an app in the application feed.      #
+# The feed carries the flags that a template's own author sets           #
+# (<Deprecated>, <Blacklist>, <DeprecatedMaxVer>) as well as the         #
+# moderators' ones; Moderation.json only has the latter.                 #
+# $key: the PluginURL of a plugin, or the image of a container (compared #
+# with sameImage).  Several apps can have the same one: it only counts   #
+# as deprecated or blacklisted when all of them are.  The top level      #
+# "deprecated" and "blacklisted" maps (PluginURL or Repository =>        #
+# reason) are used for what is not in the applist.                       #
+# Returns ["Name","Support","Deprecated","Blacklist","Reason"], or null  #
+# when the feed does not have it.                                        #
+##########################################################################
+function caFeedStatus($templates,$key,$plugin=true) {
+  global $unRaidVersion;
+
+  $key = trim((string)$key);
+  if ( $key === "" || ! is_array($templates['applist'] ?? null) ) return null;
+
+  # an image pinned by digest has no known tag: then every tag of it counts, and one entry has to be for the image without a tag
+  $image = $plugin ? null : normalizeImage($key);
+  $known = $plugin || $image['tag'] !== "";
+  $matches = function($other,$exact=true) use ($key,$plugin,$image,&$known) {
+    $other = trim((string)$other);
+    if ( $plugin ) return $exact ? $other === $key : strcasecmp($other,$key) == 0;
+    $same = sameImage($key,$other);
+    if ( $image['tag'] !== "" ) return $same;
+    $known = $known || $same;
+    return $same || normalizeImage($other)['name'] === $image['name'];
+  };
+  $isSet = function($app,$flag) { return filter_var($app[$flag] ?? false,FILTER_VALIDATE_BOOLEAN); };
+
+  $apps = $similar = [];
+  foreach ($templates['applist'] as $app) {
+    if ( ! is_array($app) || $plugin != isset($app['Plugin']) ) continue;
+    $other = $plugin ? ($app['PluginURL'] ?? "") : ($app['Repository'] ?? "");
+    if ( is_array($other) ) $other = $other[1] ?? "";      # PluginURL can be an array (see unknownPluginInstalled)
+    if ( ! is_string($other) ) continue;
+    if ( $matches($other) ) $apps[] = $app;
+    elseif ( $plugin && $matches($other,false) ) $similar[] = $app;
+  }
+  $apps = $apps ?: $similar;      # an address that only differs in upper and lower case
+
+  $why = ["deprecated"=>"","blacklisted"=>""];
+  $inMap = ["deprecated"=>false,"blacklisted"=>false];
+  foreach ($inMap as $map => $x) {
+    if ( ! is_array($templates[$map] ?? null) ) continue;
+    foreach ($templates[$map] as $other => $text) {
+      if ( $matches($other) ) {
+        $inMap[$map] = true;
+        if ( is_string($text) ) $why[$map] = $text;
+      }
+    }
+  }
+  if ( ! $known ) return null;
+  if ( $apps ) {
+    $blacklist = $flagged = true;
+    foreach ($apps as $app) {
+      $maxVer = $app['DeprecatedMaxVer'] ?? "";
+      $tooNew = is_string($maxVer) && $maxVer && $unRaidVersion && version_compare($unRaidVersion,$maxVer,">");
+      if ( ! $isSet($app,'Blacklist') ) {
+        $blacklist = false;
+        if ( ! $isSet($app,'Deprecated') && ! $tooNew ) $flagged = false;
+      }
+    }
+    $deprecated = $flagged && ! $blacklist;
+  } else {
+    if ( ! $inMap['deprecated'] && ! $inMap['blacklisted'] ) return null;
+    $blacklist = $inMap['blacklisted'];
+    $deprecated = ! $blacklist;
+  }
+
+  $reason = $why[$blacklist ? "blacklisted" : "deprecated"];
+  $found = $apps[0] ?? [];
+  if ( is_string($found['ModeratorComment'] ?? null) && $found['ModeratorComment'] ) $reason = $found['ModeratorComment'];
+
+  # Feed text comes from template authors: return it as inert text, and the Support link only as http(s)
+  $support = $found['Support'] ?? "";
+  $support = ( is_string($support) && preg_match("#^https?://#i",trim($support)) ) ? htmlspecialchars(trim($support),ENT_QUOTES) : "";
+  $name = is_string($found['Name'] ?? null) ? htmlspecialchars($found['Name'],ENT_QUOTES) : "";
+  $reason = htmlspecialchars(trim(strip_tags($reason)),ENT_QUOTES);
+
+  return ["Name"=>$name,"Support"=>$support,"Deprecated"=>$deprecated,"Blacklist"=>$blacklist,"Reason"=>$reason];
+}
+
 ###############################################
 # Search array for a particular key and value #
 # returns the index number of the array       #
