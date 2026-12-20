@@ -1414,6 +1414,54 @@ function nobodyCared() {
     }
   }
 }
+############################################################
+# Check for devices whose driver could not switch off ASPM #
+############################################################
+function aspmNotDisabled() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # Only kernel lines count, and only a driver name and a PCI address of exactly this shape are taken from them
+  $stamp = '\S+ +\d+ [0-9:]+ \S+';
+  $pci = '[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]';
+  $devices = array();
+  $linkDown = array();
+  foreach ( (glob($fixPaths['syslogPath']."/syslog*") ?: array()) as $syslog ) {
+    $file = @fopen($syslog,"r");
+    if ( ! $file ) { continue; }
+    while ( ($line = fgets($file,8192)) !== false ) {
+      if ( strpos($line,"can't disable ASPM; OS doesn't have ASPM control") !== false ) {
+        if ( preg_match("~^$stamp kernel: ([A-Za-z0-9_-]{1,32}) ($pci): can't disable ASPM; OS doesn't have ASPM control\s*$~",$line,$match) ) {
+          # "pci" is the bus, not a driver: a kernel quirk asked, before a driver was loaded
+          if ( $match[1] != "pci" ) { $devices[$match[2]] = $match[1]; }
+        }
+      } elseif ( strpos($line,"Link is Down") !== false ) {
+        if ( preg_match("~^$stamp kernel: [A-Za-z0-9_-]{1,32} ($pci) .*Link is Down\s*$~",$line,$match) ) {
+          $linkDown[$match[1]] = ($linkDown[$match[1]] ?? 0) + 1;
+        }
+      }
+    }
+    fclose($file);
+  }
+  ksort($devices);
+  foreach ($devices as $address => $driver) {
+    # r8169 keeps ASPM off in the chip itself when Linux does not control it, so what the link shows says nothing there.
+    if ( $driver == "r8169" ) { continue; }
+    # The kernel logs the line whatever the current setting is, so only a device that has ASPM enabled right now is reported.
+    # A device that is gone, or whose setting cannot be read, is not reported.
+    if ( ! is_dir("/sys/bus/pci/devices/$address") ) { continue; }
+    $lspci = array();
+    exec("lspci -D -vv -s ".escapeshellarg($address)." 2>/dev/null",$lspci);
+    if ( ! preg_match('~^\s+LnkCtl:\s+ASPM (L0s L1|L0s|L1) Enabled;~m',implode("\n",$lspci),$match) ) { continue; }
+
+    $drops = $linkDown[$address] ?? 0;
+    $title = "The $driver driver could not switch off ASPM for device $address";
+    $text = "The driver of this device asked Linux to switch off ASPM (a PCIe power saving state), or some of its states, which a driver does when that is known to cause trouble with its device.  Linux could not do it, because it does not control ASPM on this system (the system firmware keeps control, or the server was booted with pcie_aspm=off).  ASPM {$match[1]} is enabled for this device right now, set by the BIOS, or by a plugin or script; the log does not say which states the driver wanted off.  ";
+    if ( $drops ) {
+      $text .= "The system log shows the network link of this device going down <b>$drops</b> time".($drops > 1 ? "s" : "").", which also happens when a cable is unplugged, a switch restarts or the network is restarted.  ";
+    }
+    addOther($title,$text."If the device misbehaves (for a network card: dropped connections or slow transfers), disable ASPM for it in the BIOS setup, or in the plugin or script that enables it.  If it works without problems, this can be ignored.");
+  }
+}
 ############################################
 # Check for reiserfs formatted cache drive #
 ############################################
