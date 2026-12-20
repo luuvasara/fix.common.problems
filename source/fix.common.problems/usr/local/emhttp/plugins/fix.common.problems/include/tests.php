@@ -2256,7 +2256,7 @@ function shutdownTimeoutFit() {
   $shutdown = trim((string)($unRaidVars['shutdownTimeout'] ?? ""));
   if ( $shutdown === "" ) { $shutdown = "90"; }
   if ( ! ctype_digit($shutdown) ) {
-    if ( preg_match("/^(\d+\.?\d*|\.\d+)[smhd]?$/",$shutdown) ) { return; }   # fractions and units are valid too, not judged here
+    if ( preg_match("/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?[smhd]?$/i",$shutdown) ) { return; }   # fractions, exponents and units are valid too, not judged here
     addWarning("<b>Shutdown time-out</b> is not a valid number",
       "The shutdown time-out is set to <b>".htmlspecialchars($shutdown)."</b>. Unraid cannot use that, so every shutdown is forced at once, which leads to an unclean shutdown and a parity check. Set a number of seconds here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
     return;
@@ -2309,7 +2309,8 @@ function shutdownTimeoutFit() {
     }
     # Longest own stop time-out of these containers, one docker inspect for all of them.
     # Unset means Docker's default of 10 s; a negative value (-1 here) means no limit.
-    $ownStop = function($names) use (&$incomplete) {
+    $noLimit = "";
+    $ownStop = function($names) use (&$incomplete,&$noLimit) {
       $longest = 0;
       $out = [];
       exec("timeout 20 docker inspect --format='{{.Name}}|{{.Config.StopTimeout}}' ".implode(" ",array_map("escapeshellarg",$names))." 2>/dev/null",$out,$rc);
@@ -2317,7 +2318,7 @@ function shutdownTimeoutFit() {
       foreach ( $out as $line ) {
         $own = trim(explode("|",$line,2)[1] ?? "");
         if ( ! is_numeric($own) ) { $own = 10; }
-        if ( (int)$own < 0 ) { return -1; }
+        if ( (int)$own < 0 ) { $noLimit = ltrim(explode("|",$line,2)[0],"/"); return -1; }
         $longest = max($longest,(int)$own);
       }
       return $longest;
@@ -2327,7 +2328,7 @@ function shutdownTimeoutFit() {
       if ( ! $override ) {
         $stopTime = $ownStop(array_keys($managed));
         if ( $stopTime < 0 ) {
-          $unlimited = "At least one container has a negative stop time-out of its own (--stop-timeout in Extra Parameters), which means no limit. Set a number of seconds there instead.";
+          $unlimited = "The container <b>".htmlspecialchars($noLimit)."</b> has a negative stop time-out of its own (--stop-timeout in Extra Parameters), which means no limit. Set a number of seconds there instead.";
         }
       }
       if ( $unlimited ) {
@@ -2372,10 +2373,11 @@ function shutdownTimeoutFit() {
       $stages = [];
       if ( $vms && ($domainCfg['HOSTSHUTDOWN'] ?? "") == "hibernate" ) { $stages[] = "hibernate"; }
       if ( $vms ) { $stages[] = "shut down"; }
-      if ( $asleep ) { $stages[] = "stop sleeping VMs"; }
+      # the script stops the first sleeping VM at once; only with more of them does it wait
+      if ( count($asleep) > 1 ) { $stages[] = "stop sleeping VMs"; }
       $vmSec = $vmTimeout * count($stages);
       $count = count($vms) + count($asleep);
-      $vmText = "$count VM".($count > 1 ? "s" : "").": VM shutdown time-out $vmTimeout s".(count($stages) > 1 ? " x ".count($stages)." stages (".implode(", ",$stages).")" : "");
+      $vmText = "$count VM".($count > 1 ? "s" : "").": VM shutdown time-out ".($stages ? $vmTimeout : 0)." s".(count($stages) > 1 ? " x ".count($stages)." stages (".implode(", ",$stages).")" : "");
     }
   }
 
