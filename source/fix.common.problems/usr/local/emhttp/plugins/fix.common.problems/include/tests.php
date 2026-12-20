@@ -1898,7 +1898,6 @@ function staleScrubBalanceSchedules() {
       "Each run fails and nothing is written to the log (the job's output goes to /dev/null), so nothing is scrubbed or balanced and nothing says so. ".
       "Unraid does not remove a schedule when a pool is removed or renamed or a disk is formatted again, and the device's page no longer shows it. ".
       "To remove it, run this at the command prompt: <b>".htmlspecialchars($remove,ENT_QUOTES)."</b>. ".
-      "Example: a pool removed in 2024 whose weekly scrub kept starting every Sunday and failing since. ".
       "If the pool or disk is coming back with the same name and file system, ignore this warning; or create it again and set its Scrub / Balance schedule to Disabled, which removes the file."
     );
   }
