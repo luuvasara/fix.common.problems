@@ -236,6 +236,28 @@ function readJsonFile($filename) {
   return @json_decode(@file_get_contents($filename),true) ?: [];
 }
 
+##########################################################################
+# The full application feed, with the settings (Config) of the docker    #
+# templates.  The scan uses the small feed without them.  The full one   #
+# is large, so it is only downloaded for a test that needs it, and again #
+# after the small feed has been replaced by a newer one.                 #
+##########################################################################
+
+function fullApplicationFeed() {
+  global $fixPaths;
+
+  if ( is_file($fixPaths['templatesFull']) && filemtime($fixPaths['templatesFull']) >= (int)@filemtime($fixPaths['templates']) ) {
+    return readJsonFile($fixPaths['templatesFull']);
+  }
+  $tempFile = randomFile($fixPaths['tempFiles']);
+  download_url($fixPaths['application-feed-full'],$tempFile);
+  $feed = readJsonFile($tempFile);
+  if ( empty($feed['applist']) || ! @rename($tempFile,$fixPaths['templatesFull']) ) {
+    @unlink($tempFile);
+  }
+  return $feed;
+}
+
 function writeJsonFile($filename,$jsonArray) {
   file_put_contents_atomic($filename,json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
 }

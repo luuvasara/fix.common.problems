@@ -1572,7 +1572,12 @@ function templateRequiredFields() {
   global $fixPaths, $dockerRunning;
 
   if ( ! $dockerRunning ) { return; }
-  $feed = readJsonFile($fixPaths['templates']);
+  $dockerClient = new DockerClient();
+  $dockerTemplates = new DockerTemplates();
+  $myTemplates = $dockerTemplates->getAllInfo();
+  # nothing to compare without a saved template, so the full feed is not needed then
+  if ( ! array_filter($myTemplates,function($info) { return ($info['template'] ?? "") && is_file($info['template']); }) ) { return; }
+  $feed = fullApplicationFeed();
   if ( ! is_array($feed['applist'] ?? null) ) { return; }
 
   # raw GitHub address without scheme variants or branch, so master and main match
@@ -1624,9 +1629,6 @@ function templateRequiredFields() {
     }
   }
 
-  $dockerClient = new DockerClient();
-  $dockerTemplates = new DockerTemplates();
-  $myTemplates = $dockerTemplates->getAllInfo();
   foreach ($dockerClient->getDockerContainers() as $container) {
     $name = $container['Name'];
     # the saved template Docker Manager uses for this container; none when something else made it (compose, docker run)
