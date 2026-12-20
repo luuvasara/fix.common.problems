@@ -572,12 +572,16 @@ function caFeedStatus($templates,$key,$plugin=true) {
   $key = trim((string)$key);
   if ( $key === "" || ! is_array($templates['applist'] ?? null) ) return null;
 
-  # an image pinned by digest has no known tag: then every tag of it counts
+  # an image pinned by digest has no known tag: then every tag of it counts, and one entry has to be for the image without a tag
   $image = $plugin ? null : normalizeImage($key);
-  $matches = function($other,$exact=true) use ($key,$plugin,$image) {
+  $known = $plugin || $image['tag'] !== "";
+  $matches = function($other,$exact=true) use ($key,$plugin,$image,&$known) {
     $other = trim((string)$other);
     if ( $plugin ) return $exact ? $other === $key : strcasecmp($other,$key) == 0;
-    return $image['tag'] === "" ? normalizeImage($other)['name'] === $image['name'] : sameImage($key,$other);
+    $same = sameImage($key,$other);
+    if ( $image['tag'] !== "" ) return $same;
+    $known = $known || $same;
+    return $same || normalizeImage($other)['name'] === $image['name'];
   };
   $isSet = function($app,$flag) { return filter_var($app[$flag] ?? false,FILTER_VALIDATE_BOOLEAN); };
 
@@ -592,17 +596,18 @@ function caFeedStatus($templates,$key,$plugin=true) {
   }
   $apps = $apps ?: $similar;      # an address that only differs in upper and lower case
 
-  $reason = "";
+  $why = ["deprecated"=>"","blacklisted"=>""];
   $inMap = ["deprecated"=>false,"blacklisted"=>false];
   foreach ($inMap as $map => $x) {
     if ( ! is_array($templates[$map] ?? null) ) continue;
-    foreach ($templates[$map] as $other => $why) {
+    foreach ($templates[$map] as $other => $text) {
       if ( $matches($other) ) {
         $inMap[$map] = true;
-        $reason = is_string($why) ? $why : $reason;
+        if ( is_string($text) ) $why[$map] = $text;
       }
     }
   }
+  if ( ! $known ) return null;
   if ( $apps ) {
     $blacklist = $flagged = true;
     foreach ($apps as $app) {
@@ -620,6 +625,7 @@ function caFeedStatus($templates,$key,$plugin=true) {
     $deprecated = ! $blacklist;
   }
 
+  $reason = $why[$blacklist ? "blacklisted" : "deprecated"];
   $found = $apps[0] ?? [];
   if ( is_string($found['ModeratorComment'] ?? null) && $found['ModeratorComment'] ) $reason = $found['ModeratorComment'];
 
