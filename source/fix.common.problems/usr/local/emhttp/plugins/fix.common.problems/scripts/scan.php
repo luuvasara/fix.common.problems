@@ -170,6 +170,7 @@ if ( $troubleshooting ?? false) {
 	"unknownPluginInstalled",
 	"testDockerOptsIp",
 	"wrongCachePoolFiles",
+	"nocowMismatch",
 	"corruptFlash",
 	"dockerUpdatePatch",
 	"macvlan",
