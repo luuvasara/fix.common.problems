@@ -81,7 +81,7 @@ if ( is_file($fixPaths['templates']) ) {
 
 # A download replaces the cached feed only when it holds an application list, so a failed download leaves the last good feed for the tests
 if ( $downloadFeed ) {
-	$tempFile = randomFile("/tmp/fix.common.problems");
+	$tempFile = $fixPaths['templates'].".new";  # always the same name: what a killed scan leaves behind is overwritten by the next download
 	download_url($fixPaths['application-feed'],$tempFile);
 	if ( empty(readJsonFile($tempFile)['applist']) || ! @rename($tempFile,$fixPaths['templates']) ) {
 		@unlink($tempFile);
