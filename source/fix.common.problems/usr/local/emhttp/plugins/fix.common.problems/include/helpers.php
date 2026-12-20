@@ -240,15 +240,18 @@ function readJsonFile($filename) {
 # The full application feed, with the settings (Config) of the docker    #
 # templates.  The scan uses the small feed without them.  The full one   #
 # is large, so it is only downloaded for a test that needs it, and again #
-# after the small feed has been replaced by a newer one.                 #
+# when its timestamp is not the one of the small feed.                   #
 ##########################################################################
 
 function fullApplicationFeed() {
   global $fixPaths;
 
-  if ( is_file($fixPaths['templatesFull']) && filemtime($fixPaths['templatesFull']) >= (int)@filemtime($fixPaths['templates']) ) {
-    return readJsonFile($fixPaths['templatesFull']);
+  $current = readJsonFile($fixPaths['templates'])['last_updated_timestamp'] ?? null;
+  $feed = readJsonFile($fixPaths['templatesFull']);
+  if ( ! empty($feed['applist']) && ( ! $current || ($feed['last_updated_timestamp'] ?? null) == $current ) ) {
+    return $feed;
   }
+  unset($feed);
   $tempFile = randomFile($fixPaths['tempFiles']);
   download_url($fixPaths['application-feed-full'],$tempFile);
   $feed = readJsonFile($tempFile);

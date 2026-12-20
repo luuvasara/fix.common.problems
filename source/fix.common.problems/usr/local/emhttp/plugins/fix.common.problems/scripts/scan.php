@@ -86,6 +86,8 @@ if ( is_file($fixPaths['templates']) ) {
 @unlink($fixPaths['moderation']);
 download_url($fixPaths['moderationURL'],$fixPaths['moderation']);
 
+unset($templates); # large, and every test that needs the feed reads the file itself
+
 
 # start main
 

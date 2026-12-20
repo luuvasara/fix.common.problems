@@ -1575,8 +1575,22 @@ function templateRequiredFields() {
   $dockerClient = new DockerClient();
   $dockerTemplates = new DockerTemplates();
   $myTemplates = $dockerTemplates->getAllInfo();
-  # nothing to compare without a saved template, so the full feed is not needed then
-  if ( ! array_filter($myTemplates,function($info) { return ($info['template'] ?? "") && is_file($info['template']); }) ) { return; }
+  # the containers that can be compared; without any, the large feed is not needed
+  $myContainers = [];
+  foreach ($dockerClient->getDockerContainers() as $container) {
+    $name = $container['Name'];
+    # the saved template Docker Manager uses for this container; none when something else made it (compose, docker run)
+    $templateFile = $myTemplates[$name]['template'] ?? "";
+    if ( ! $templateFile || ! is_file($templateFile) ) { continue; }
+    $xml = @simplexml_load_file($templateFile);
+    if ( ! $xml ) { continue; }
+    # a version 2 template (what Docker Manager saves) without Config lines has no fields; an old version 1 template is not compared
+    if ( ! isset($xml->Config) && (string)$xml['version'] != "2" ) { continue; }
+    $url = trim((string)$xml->TemplateURL);
+    if ( ! $url || strtolower($url) == "false" ) { continue; }
+    $myContainers[$name] = $xml;
+  }
+  if ( ! $myContainers ) { return; }
   $feed = fullApplicationFeed();
   if ( ! is_array($feed['applist'] ?? null) ) { return; }
 
@@ -1629,21 +1643,13 @@ function templateRequiredFields() {
     }
   }
 
-  foreach ($dockerClient->getDockerContainers() as $container) {
-    $name = $container['Name'];
-    # the saved template Docker Manager uses for this container; none when something else made it (compose, docker run)
-    $templateFile = $myTemplates[$name]['template'] ?? "";
-    if ( ! $templateFile || ! is_file($templateFile) ) { continue; }
-    $xml = @simplexml_load_file($templateFile);
-    if ( ! $xml ) { continue; }
-    # a version 2 template (what Docker Manager saves) without Config lines has no fields; an old version 1 template is not compared
-    if ( ! isset($xml->Config) && (string)$xml['version'] != "2" ) { continue; }
+  foreach ($myContainers as $name => $xml) {
     $image = $baseKey((string)$xml->Repository);
     $url = trim((string)$xml->TemplateURL);
 
     # match by template address, and the image has to be the same (it may have moved to another registry);
     # no match, or several and nothing to tell them apart, means nothing is compared
-    $found = ($url && strtolower($url) != "false") ? ($byUrl[$urlKey($url)] ?? []) : [];
+    $found = $byUrl[$urlKey($url)] ?? [];
     $found = array_values(array_filter($found,function($i) use ($apps,$baseKey,$image) { return $baseKey($apps[$i]['Repository']) == $image; }));
     if ( count($found) > 1 ) {
       $support = trim((string)$xml->Support);
