@@ -44,6 +44,19 @@ if ( ! function_exists("my_parse_ini_string") ) {
   }
 }
 
+###########################################################################
+# Is this description on the ignore list?  The Ignore button stores the   #
+# text as the browser shows it, so &amp; or &#39; in a name is kept there #
+# as & or '                                                               #
+###########################################################################
+
+function isIgnored($description) {
+  global $ignoreList;
+
+  $text = strip_tags($description);
+  return isset($ignoreList[$text]) || isset($ignoreList[html_entity_decode($text,ENT_QUOTES,"UTF-8")]);
+}
+
 #############################
 #                           #
 # Adds an error to the list #
@@ -60,7 +73,7 @@ function addError($description,$action,$url="") {
   if ( $url )
     $newError['suggestion'] .= "&nbsp;&nbsp;<a href='$url' target='_blank'>More Information</a>";
   
-  if ( isset($ignoreList[strip_tags($description)]) ) {
+  if ( isIgnored($description) ) {
     $ignored[] = $newError;
     if ( $fixSettings['logIgnored'] == "yes" ) {
       logger("Fix Common Problems: Error: ".strip_tags($description),true);
@@ -87,7 +100,7 @@ function addWarning($description,$action,$url="") {
   if ( $url )
     $newWarning['suggestion'] .= "&nbsp;&nbsp;<a href='$url' target='_blank'>More Information</a>";
   
-  if ( isset($ignoreList[strip_tags($originalDescription)]) ) {
+  if ( isIgnored($originalDescription) ) {
     $ignored[] = $newWarning;
     if ( $fixSettings['logIgnored'] == "yes" ) {
       logger("Fix Common Problems: Warning: ".strip_tags($description),true);
@@ -114,7 +127,7 @@ function addOther($description,$action,$url="") {
   if ( $url )
     $newWarning['suggestion'] .= "&nbsp;&nbsp;<a href='$url' target='_blank'>More Information</a>";
   
-  if ( isset($ignoreList[strip_tags($originalDescription)]) ) {
+  if ( isIgnored($originalDescription) ) {
     $ignored[] = $newWarning;
     if ( $fixSettings['logIgnored'] == "yes" ) {
       logger("Fix Common Problems: Other Warning: ".strip_tags($description),true);

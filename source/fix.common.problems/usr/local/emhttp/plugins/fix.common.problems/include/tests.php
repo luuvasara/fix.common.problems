@@ -2189,6 +2189,8 @@ function nocowMismatch() {
   foreach ( $disks as $disk ) {
     if ( ($disk['status'] ?? "") !== "DISK_OK" ) continue;
     if ( strpos($disk['fsType'] ?? "","btrfs") === false ) continue;
+    # leave disks that are spun down asleep, as writeToDriveTest() does
+    if ( ($fixSettings['disableSpinUp'] ?? "true") == "true" && ( stripos($disk['color'] ?? "","blink") || ($disk['spundown'] ?? "") == "1" ) ) continue;
     $btrfs[] = $disk['name'];
   }
   if ( ! isset($btrfs) ) return;
@@ -2216,7 +2218,7 @@ function nocowMismatch() {
         $shareHTML = htmlspecialchars($share,ENT_QUOTES);
         $poolHTML = htmlspecialchars($pool,ENT_QUOTES);
         $command = htmlspecialchars("find ".escapeshellarg($path)." -xdev -type d -exec chattr -C {} +",ENT_QUOTES);
-        addWarning("Share <b>$shareHTML</b> is set to use Copy-on-Write, but its folder on <b>$poolHTML</b> has the No Copy-on-Write (NOCOW) attribute","New files created in this folder will silently not have checksums and will not self-heal on a redundant pool.  The share setting only applies when the folder is first created.  To make new files use Copy-on-Write, stop anything using the share and run <b>$command</b> at the command prompt.  Files which already exist keep the NOCOW attribute until they are copied (not moved) to a new file ".addLinkButton("$shareHTML Settings","/Shares/Share?name=".urlencode($share)),"https://forums.unraid.net/topic/123037-reconsider-btrfs-nocow-default-option-on-domains-share-due-to-irrecoverable-corruption-risks/");
+        addWarning("Share <b>$shareHTML</b> is set to use Copy-on-Write, but its folder on <b>$poolHTML</b> has the No Copy-on-Write (NOCOW) attribute","New files created in this folder will silently not have checksums and will not self-heal on a redundant pool.  The share setting only applies when the folder is first created, so it cannot be changed on the share's settings page.  If NOCOW was chosen on purpose, for example for VM disks or databases, ignore this warning.  Otherwise, to make new files use Copy-on-Write, stop anything using the share and run <b>$command</b> at the command prompt.  It changes every folder in the share, including any subfolder set to NOCOW on purpose.  Files which already exist keep the NOCOW attribute until they are copied (not moved) to a new file.","https://forums.unraid.net/topic/123037-reconsider-btrfs-nocow-default-option-on-domains-share-due-to-irrecoverable-corruption-risks/");
       }
     }
   }
