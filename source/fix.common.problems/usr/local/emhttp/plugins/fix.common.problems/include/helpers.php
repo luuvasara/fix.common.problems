@@ -236,6 +236,31 @@ function readJsonFile($filename) {
   return @json_decode(@file_get_contents($filename),true) ?: [];
 }
 
+##########################################################################
+# The full application feed, with the settings (Config) of the docker    #
+# templates.  The scan uses the small feed without them.  The full one   #
+# is large, so it is only downloaded for a test that needs it, and again #
+# when its timestamp is not the one of the small feed.                   #
+##########################################################################
+
+function fullApplicationFeed() {
+  global $fixPaths;
+
+  $current = readJsonFile($fixPaths['templates'])['last_updated_timestamp'] ?? null;
+  $feed = readJsonFile($fixPaths['templatesFull']);
+  if ( ! empty($feed['applist']) && ( ! $current || ($feed['last_updated_timestamp'] ?? null) == $current ) ) {
+    return $feed;
+  }
+  unset($feed);
+  $tempFile = $fixPaths['templatesFull'].".new";  # always the same name: what a killed scan leaves behind is overwritten by the next download
+  download_url($fixPaths['application-feed-full'],$tempFile);
+  $feed = readJsonFile($tempFile);
+  if ( empty($feed['applist']) || ! @rename($tempFile,$fixPaths['templatesFull']) ) {
+    @unlink($tempFile);
+  }
+  return $feed;
+}
+
 function writeJsonFile($filename,$jsonArray) {
   file_put_contents_atomic($filename,json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
 }
