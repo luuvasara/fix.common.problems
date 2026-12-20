@@ -121,6 +121,7 @@ if ( $troubleshooting ?? false) {
 	"shareIncludeExcludeSet",
 	"shareIncludeExcludeSameDisk",
 	"UDmountedSlaveMode",
+	"shutdownTimeoutFit",
 	"checkNotifications",
 	"blacklistedPluginsInstalled",
 	"illegalShareName",
@@ -179,8 +180,7 @@ if ( $troubleshooting ?? false) {
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
-	"TSHostMode",
-	"shutdownTimeoutFit"
+	"TSHostMode"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);

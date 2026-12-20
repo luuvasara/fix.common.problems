@@ -43,6 +43,7 @@ $checkList = "
 * Check for tmpfs greater than 75 % full
 * Check for docker image file greater than 80% full
 * Check for scheduled parity checks
+* Check for a shutdown time-out shorter than the containers and VMs may need to stop
 * Check for shares with included and excluded disks both set
 * Check for shares with both included and excluded disks having overlaps
 * Check for global share settings both included and excluded disks set
