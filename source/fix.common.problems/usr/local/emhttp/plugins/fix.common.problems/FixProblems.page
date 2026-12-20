@@ -189,14 +189,13 @@ function checkList() {
 }
 
 var fixScan = new NchanSubscriber('/sub/fixscan');
-var fixScanCount = 0;
 var fixScanId = null;
 fixScan.on('message',function(data) {
 	if (data) {
 	console.log(data);
 		var results = JSON.parse(data)
 		if ( results.errors ) {
-			if ( fixScanCount == 1 || results.id === fixScanId ) {
+			if ( results.id === fixScanId ) {
 				myCloseAlert();
 				$("#settings").html(results.errors);
 				$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
@@ -206,11 +205,9 @@ fixScan.on('message',function(data) {
 					}
 				});
 				fixScan.stop();
-				fixScanCount = 0;
 			}
 		}
 		if ( results.test ) {
-			fixScanCount = 1;
 			$("#currentTest").html(results.test);
 		}
 	}
