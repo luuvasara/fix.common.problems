@@ -1816,7 +1816,8 @@ function checkDockerCompatible() {
     $Repository = explode(":",$image);
     $index = searchArray($allApps,"Repository",$Repository[0]);
     if ( $index === false ) {
-      $index = array_key_first(templatesForImage($allApps,$image)) ?? false;
+      $sameImages = templatesForImage($allApps,$image);
+      $index = key($sameImages) ?? false;  # array_key_first() needs PHP 7.3
     }
     if ( $index === false ) { continue;}
     $template = $allApps[$index];
