@@ -103,11 +103,15 @@ function scanState() {
 }
 
 # The errors and warnings of the last scan, but only when that scan is known to have finished.
-# $exitCode is the exit code of a scan that was just run from the page
+# $exitCode is the exit code of a scan that was just run from the page; 75 means it did not start, because another scan is running
 function scanResults($exitCode = null) {
   global $fixPaths;
 
-  $state = $exitCode ? "unfinished" : scanState();
+  if ( $exitCode === 75 ) {
+    $state = "running";
+  } else {
+    $state = $exitCode ? "unfinished" : scanState();
+  }
   if ( $state == "current" ) {
     $record = @file_get_contents($fixPaths['scanStatus']);
     $o = displayErrors();
@@ -156,7 +160,9 @@ switch ($_POST['action']) {
         $out .= $line."<br>";
       }
     }
+		ob_start();  # a PHP warning shown on the page would make the answer below unreadable
 		$results['errors'] = scanResults($exitCode);
+		ob_end_clean();
 		# lets the page tell the answer to its own request from an older message still held in the channel
 		$results['id'] = intval($_POST['id'] ?? 0);
 		$results = json_encode($results,JSON_UNESCAPED_SLASHES);

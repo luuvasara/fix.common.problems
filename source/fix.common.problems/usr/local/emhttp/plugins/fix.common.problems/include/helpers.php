@@ -50,7 +50,9 @@ if ( ! function_exists("my_parse_ini_string") ) {
 ###########################################################################
 
 function ignoreKey($description) {
-  return html_entity_decode(strip_tags($description),ENT_QUOTES|ENT_HTML5,"UTF-8");
+  $key = html_entity_decode(strip_tags($description),ENT_QUOTES|ENT_HTML5,"UTF-8");
+  # bytes that are not valid UTF-8 are replaced the same way as in the saved files
+  return json_decode(json_encode($key,JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
 function isIgnored($description) {

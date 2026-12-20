@@ -24,7 +24,7 @@ exec("mkdir -p ".$fixPaths['tempFiles']);
 
 $scanLock = fopen($fixPaths['scanLock'],"ce");
 if ( $scanLock && ! flock($scanLock,LOCK_EX|LOCK_NB) ) {
-	exit();
+	exit(($argv[1] ?? "") == "1" ? 75 : 0);  # 75 tells the page (fixExec.php) that another scan is running
 }
 
 file_put_contents($fixPaths['scanRunning'],getmypid());
