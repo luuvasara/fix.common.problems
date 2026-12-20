@@ -159,7 +159,10 @@ switch ($_POST['action']) {
 		$results['errors'] = scanResults($exitCode);
 		# lets the page tell the answer to its own request from an older message still held in the channel
 		$results['id'] = intval($_POST['id'] ?? 0);
-		publish("fixscan",json_encode($results,JSON_UNESCAPED_SLASHES));
+		$results = json_encode($results,JSON_UNESCAPED_SLASHES);
+		publish("fixscan",$results);
+		# also as the answer to the request itself: the channel holds one message, and the progress of another scan can replace it
+		echo $results;
     break;
   case 'apply':
     $settings['frequency'] =isset($_POST['frequency']) ? urldecode(($_POST['frequency'])) : "";

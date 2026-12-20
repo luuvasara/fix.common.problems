@@ -190,23 +190,27 @@ function checkList() {
 
 var fixScan = new NchanSubscriber('/sub/fixscan');
 var fixScanId = null;
+
+// the answer to a scan comes twice: in the channel and as the response to the request.  The first one is shown
+function scanAnswer(results) {
+	if ( ! results || ! results.errors || fixScanId === null || results.id !== fixScanId ) return;
+	fixScanId = null;
+	fixScan.stop();
+	myCloseAlert();
+	$("#settings").html(results.errors);
+	$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
+		if (timestamp) {
+			timestamp = timestamp.replace("*","");
+			$("#timestamp").html(timestamp);
+		}
+	});
+}
+
 fixScan.on('message',function(data) {
 	if (data) {
 	console.log(data);
 		var results = JSON.parse(data)
-		if ( results.errors ) {
-			if ( results.id === fixScanId ) {
-				myCloseAlert();
-				$("#settings").html(results.errors);
-				$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
-					if (timestamp) {
-						timestamp = timestamp.replace("*","");
-						$("#timestamp").html(timestamp);
-					}
-				});
-				fixScan.stop();
-			}
-		}
+		scanAnswer(results);
 		if ( results.test ) {
 			$("#currentTest").html(results.test);
 		}
@@ -277,7 +281,13 @@ function rescan() {
   $("#extendedStatus").html("Scanning...");
   myAlert("Scanning","Now Scanning your system for common problems.  This may take a minute.<br><br><span id='currentTest'></span>","","",false,false,false,"warning");
   fixScanId = Date.now();
-  $.post(caURL,{action:'scan',id:fixScanId});
+  var id = fixScanId;
+  $.post(caURL,{action:'scan',id:id},scanAnswer,"json").fail(function() {
+    // the scan itself may still be running, so its answer in the channel is still shown when it comes
+    if ( fixScanId !== id ) return;
+    myCloseAlert();
+    $("#settings").html("<table class='tablesorter'><thead><th>No Answer</th></thead><tr><td><b>The server did not answer the scan request.</b>  Press Rescan to try again.</td></tr></table>");
+  });
 	fixScan.start();
 }
 function acknowledgeUncleanReboot(button)

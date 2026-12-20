@@ -40,6 +40,7 @@ $fixPaths['MCEacknowledge']             = $fixPaths['tempFiles']."/mceFlag";
 $fixPaths['docker.cfg']                 = "/boot/config/docker.cfg";
 $fixPaths['dockerTemplates']           = "/boot/config/plugins/dockerMan/templates-user";
 $fixPaths['scanRunning']                = $fixPaths['tempFiles']."/scanRunning";
+$fixPaths['scanLock']                   = $fixPaths['tempFiles']."/scanLock";                /* locked for as long as a scan runs */
 $fixPaths['scanStatus']                 = $fixPaths['tempFiles']."/scanStatus.json";         /* written when a scan starts and again as its last step */
 $fixPaths['cpuinfo']                    = "/proc/cpuinfo";
 #$fixPaths['cpuinfo']                   = "/tmp/GitHub/cpuinfo";                  # ONLY REMOVE COMMENT FOR TESTING

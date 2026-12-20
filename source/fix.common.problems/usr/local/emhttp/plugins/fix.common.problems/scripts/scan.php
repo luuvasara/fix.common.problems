@@ -20,7 +20,10 @@ require_once("/usr/local/emhttp/plugins/fix.common.problems/include/tests.php");
 
 exec("mkdir -p ".$fixPaths['tempFiles']);
 
-if ( is_file($fixPaths['scanRunning']) && file_exists("/proc/".@file_get_contents($fixPaths['scanRunning'])) ) {
+# Only one scan at a time.  The lock ends with this process, however it ends ("e": the commands it starts do not inherit the lock)
+
+$scanLock = fopen($fixPaths['scanLock'],"ce");
+if ( $scanLock && ! flock($scanLock,LOCK_EX|LOCK_NB) ) {
 	exit();
 }
 
@@ -71,9 +74,6 @@ if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerCont
 
 if ( isset($previousScan['started']) && ! isset($previousScan['finished']) ) {
 	logger("Fix Common Problems: The previous scan did not finish");
-	if ( ! ($disableNotifications ?? false) && $fixSettings['notifications'] == "all" ) {
-		notify("Fix Common Problems","The previous scan did not finish","Investigate at Settings / User Utilities / Fix Common Problems","","warning");
-	}
 }
 
 # download updated appfeed if necessary
@@ -259,7 +259,7 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 # Last step: record that the scan finished, and which result it left.  A result that is not on disk as this scan found it leaves the scan unfinished
 
 $result = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
-if ( isset($allErrors) ? readJsonFile($fixPaths['errors']) == $allErrors : $result === "" ) {
+if ( $result === (isset($allErrors) ? md5(jsonFileText($allErrors)) : "") ) {
 	$scanStatus['finished'] = time();
 	$scanStatus['result'] = $result;
 	writeJsonFile($fixPaths['scanStatus'],$scanStatus);

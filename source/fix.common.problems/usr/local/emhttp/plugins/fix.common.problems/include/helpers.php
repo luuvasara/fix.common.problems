@@ -237,7 +237,12 @@ function readJsonFile($filename) {
 }
 
 function writeJsonFile($filename,$jsonArray) {
-  file_put_contents_atomic($filename,json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+  file_put_contents_atomic($filename,jsonFileText($jsonArray));
+}
+
+# A share or file name can hold bytes that are not valid UTF-8; without the substitution one of them leaves the whole file empty
+function jsonFileText($jsonArray) {
+  return json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 ##############################################################
