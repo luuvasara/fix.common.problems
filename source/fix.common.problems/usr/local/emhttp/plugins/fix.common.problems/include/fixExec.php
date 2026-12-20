@@ -109,7 +109,16 @@ function scanResults($exitCode = null) {
 
   $state = $exitCode ? "unfinished" : scanState();
   if ( $state == "current" ) {
-    return displayErrors();
+    $record = @file_get_contents($fixPaths['scanStatus']);
+    $o = displayErrors();
+    # list it only when the record and the result are still the same after the list was built: another scan may have started meanwhile
+    $state = scanState();
+    if ( $state == "current" && $record === @file_get_contents($fixPaths['scanStatus']) ) {
+      return $o;
+    }
+    if ( $state != "running" ) {
+      $state = "unfinished";
+    }
   }
   $status = readJsonFile($fixPaths['scanStatus']);
   $started = "";
@@ -148,6 +157,8 @@ switch ($_POST['action']) {
       }
     }
 		$results['errors'] = scanResults($exitCode);
+		# lets the page tell the answer to its own request from an older message still held in the channel
+		$results['id'] = intval($_POST['id'] ?? 0);
 		publish("fixscan",json_encode($results,JSON_UNESCAPED_SLASHES));
     break;
   case 'apply':

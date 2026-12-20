@@ -185,12 +185,13 @@ function checkList() {
 
 var fixScan = new NchanSubscriber('/sub/fixscan');
 var fixScanCount = 0;
+var fixScanId = null;
 fixScan.on('message',function(data) {
 	if (data) {
 	console.log(data);
 		var results = JSON.parse(data)
 		if ( results.errors ) {
-			if ( fixScanCount == 1 ) {
+			if ( fixScanCount == 1 || results.id === fixScanId ) {
 				myCloseAlert();
 				$("#settings").html(results.errors);
 				$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
@@ -273,7 +274,8 @@ function checkExtended() {
 function rescan() {
   $("#extendedStatus").html("Scanning...");
   myAlert("Scanning","Now Scanning your system for common problems.  This may take a minute.<br><br><span id='currentTest'></span>","","",false,false,false,"warning");
-  $.post(caURL,{action:'scan'});
+  fixScanId = Date.now();
+  $.post(caURL,{action:'scan',id:fixScanId});
 	fixScan.start();
 }
 function acknowledgeUncleanReboot(button)

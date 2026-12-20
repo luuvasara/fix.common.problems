@@ -248,9 +248,14 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 	}
 }
 
-# Last step: record that the scan finished, and which result it left
+# Last step: record that the scan finished, and which result it left.  A result that is not on disk as this scan found it leaves the scan unfinished
 
-$scanStatus['finished'] = time();
-$scanStatus['result'] = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
-writeJsonFile($fixPaths['scanStatus'],$scanStatus);
+$result = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
+if ( isset($allErrors) ? readJsonFile($fixPaths['errors']) == $allErrors : $result === "" ) {
+	$scanStatus['finished'] = time();
+	$scanStatus['result'] = $result;
+	writeJsonFile($fixPaths['scanStatus'],$scanStatus);
+} else {
+	logger("Fix Common Problems: The scan result could not be saved");
+}
 ?>
