@@ -561,35 +561,46 @@ function resolveCAProxyURL($url) {
 # as Community Applications: the top level "deprecated" and          #
 # "blacklisted" maps (PluginURL or Repository => reason) and the     #
 # applist entry's own flags, compared without regard to case.       #
-# $keys: PluginURL(s) of a plugin, or image name variants of a       #
-# container.  Returns ["Name","Support","Deprecated","Blacklist",    #
+# $keys: PluginURL(s) of a plugin, or the image of a container       #
+# (compared with sameImage).  Several apps can share one image; a    #
+# container is only flagged when all of them are.  Returns          #
+# ["Name","Support","Deprecated","Blacklist",    #
 # "Reason"] or null when the feed has no such app.                   #
 #####################################################################
 function caFeedStatus($templates,$keys,$plugin=true) {
   global $unRaidVersion;
 
   if ( ! is_array($templates['applist'] ?? null) ) return null;
-  $keys = array_values(array_filter(array_unique(array_map(function($key) { return strtolower(trim($key)); },$keys))));
+  $keys = array_values(array_filter(array_unique(array_map(function($key) use ($plugin) { return $plugin ? strtolower(trim($key)) : trim($key); },$keys))));
   if ( ! $keys ) return null;
 
+  $matches = function($key) use ($keys,$plugin) {
+    $key = trim((string)$key);
+    return $plugin ? in_array(strtolower($key),$keys) : sameImage($keys[0],$key);
+  };
+  $tooNew = function($app) use ($unRaidVersion) {
+    $maxVer = $app['DeprecatedMaxVer'] ?? "";
+    return is_string($maxVer) && $maxVer && $unRaidVersion && version_compare($unRaidVersion,$maxVer,">");
+  };
   $found = null;
   foreach ($templates['applist'] as $app) {
     if ( $plugin != isset($app['Plugin']) ) continue;
     $key = $plugin ? ($app['PluginURL'] ?? "") : ($app['Repository'] ?? "");
     if ( is_array($key) ) $key = $key[1] ?? "";      # PluginURL can be an array (see unknownPluginInstalled)
-    if ( ! is_string($key) || ! in_array(strtolower(trim($key)),$keys) ) continue;
+    if ( ! is_string($key) || ! $matches($key) ) continue;
     $found = $found ?? $app;
-    # several templates can point at one image or plugin: prefer one that carries a flag
-    if ( filter_var($app['Deprecated'] ?? false,FILTER_VALIDATE_BOOLEAN) || filter_var($app['Blacklist'] ?? false,FILTER_VALIDATE_BOOLEAN) ) {
+    $flagged = filter_var($app['Deprecated'] ?? false,FILTER_VALIDATE_BOOLEAN) || filter_var($app['Blacklist'] ?? false,FILTER_VALIDATE_BOOLEAN) || $tooNew($app);
+    if ( $flagged && $plugin ) {
       $found = $app;
       break;
     }
+    if ( ! $flagged && ! $plugin ) return null;
   }
   $reason = "";
   $deprecated = $blacklist = false;
   foreach (["deprecated","blacklisted"] as $map) {
     foreach ( ($templates[$map] ?? []) as $key => $why ) {
-      if ( in_array(strtolower(trim($key)),$keys) ) {
+      if ( $matches($key) ) {
         if ( $map == "deprecated" ) $deprecated = true; else $blacklist = true;
         $reason = is_string($why) ? $why : $reason;
       }
@@ -600,7 +611,7 @@ function caFeedStatus($templates,$keys,$plugin=true) {
   $found = $found ?? [];
   $deprecated = $deprecated || filter_var($found['Deprecated'] ?? false,FILTER_VALIDATE_BOOLEAN);
   $blacklist  = $blacklist  || filter_var($found['Blacklist'] ?? false,FILTER_VALIDATE_BOOLEAN);
-  if ( ($found['DeprecatedMaxVer'] ?? "") && $unRaidVersion && version_compare($unRaidVersion,$found['DeprecatedMaxVer'],">") ) {
+  if ( $tooNew($found) ) {
     $deprecated = true;
   }
   if ( is_string($found['ModeratorComment'] ?? null) && $found['ModeratorComment'] ) $reason = $found['ModeratorComment'];

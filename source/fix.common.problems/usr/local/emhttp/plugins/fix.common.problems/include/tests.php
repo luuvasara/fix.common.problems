@@ -1169,7 +1169,7 @@ function checkForModeration() {
     $comments = moderationForImage($moderation,$image,[$image,$Repository],"ModeratorComment");
     if ( empty($comments) ) {
       # Flags set in the app's own template (or by CA itself) reach the application feed but not Moderation.json
-      $status = caFeedStatus($templates,[$image,$Repository,"$Repository:latest"],false);
+      $status = caFeedStatus($templates,[$image],false);
       if ( $status && ($status['Blacklist'] || $status['Deprecated']) ) {
         $reason = ($status['Reason'] && $status['Reason'] != "Deprecated application") ? "  Reason given: <em>".$status['Reason']."</em>" : "";
         $what = $status['Blacklist'] ? "blacklisted" : "deprecated";
