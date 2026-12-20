@@ -363,8 +363,11 @@ function unRaidVersion() {
 function versionCheck($template) {
   global $unRaidVersion;
 
-  if ( isset($template['MinVer']) && ( version_compare($template['MinVer'],$unRaidVersion) > 0 ) ) { return false; }
-  if ( isset($template['MaxVer']) && ( version_compare($template['MaxVer'],$unRaidVersion) < 0 ) ) { return false; }
+  # an empty or broken version is no limit
+  $minVer = is_string($template['MinVer'] ?? null) ? trim($template['MinVer']) : "";
+  $maxVer = is_string($template['MaxVer'] ?? null) ? trim($template['MaxVer']) : "";
+  if ( $minVer !== "" && ( version_compare($minVer,$unRaidVersion) > 0 ) ) { return false; }
+  if ( $maxVer !== "" && ( version_compare($maxVer,$unRaidVersion) < 0 ) ) { return false; }
   return true;
 }
 
@@ -575,7 +578,8 @@ function searchArray($array,$key,$value) {
 # form Docker itself treats as the same image (as dockerMan does in   #
 # DockerUtil::parseImageTag):                                         #
 #   owncloud, library/owncloud and docker.io/library/owncloud are one #
-#   no tag means :latest, and a @sha256: digest is left out           #
+#   no tag means :latest; a @sha256: digest is left out, and without  #
+#   a tag next to it the tag is not known ("")                        #
 #   the name is lower case (Docker only allows that), the tag is kept #
 # Any other registry (ghcr.io/, lscr.io/, ...) stays part of the name #
 # Returns ["name"=>"library/owncloud","tag"=>"latest",                #
@@ -601,7 +605,8 @@ function normalizeImage($image) {
   if ( count($parts) == 1 && $parts[0] !== "" ) {
     array_unshift($parts,"library");
   }
-  return $cache[$image] = ["name"=>implode("/",$parts),"tag"=>($tag === "") ? "latest" : $tag,"tagged"=>($tag !== "")];
+  $noTag = (strpos($image,"@") === false) ? "latest" : "";
+  return $cache[$image] = ["name"=>implode("/",$parts),"tag"=>($tag === "") ? $noTag : $tag,"tagged"=>($tag !== "")];
 }
 
 ###########################################################################
@@ -612,19 +617,38 @@ function sameImage($image,$repository,$anyTag=false) {
   $installed = normalizeImage($image);
   $template = normalizeImage($repository);
   if ( $installed['name'] === "" || $installed['name'] !== $template['name'] ) return false;
-  return ($anyTag && ! $template['tagged']) || $installed['tag'] === $template['tag'];
+  if ( ! $template['tagged'] && ($anyTag || $installed['tag'] === "") ) return true;
+  return $installed['tag'] === $template['tag'];
+}
+
+###########################################################################
+# The moderation entry for an installed container image: an exact key     #
+# from $keys (the last one found wins), else a key that is the same image #
+# written another way.  Only entries that have $field, when it is given   #
+###########################################################################
+function moderationForImage($moderation,$image,$keys,$field="",$anyTag=false) {
+  $usable = function($entry) use ($field) { return is_array($entry) && ($field === "" || isset($entry[$field])); };
+  foreach ( array_reverse($keys) as $key ) {
+    if ( $usable($moderation[$key] ?? null) ) return $moderation[$key];
+  }
+  foreach ( $moderation as $key => $entry ) {
+    if ( $usable($entry) && sameImage($image,$key,$anyTag) ) return $entry;
+  }
+  return [];
 }
 
 ###########################################################################
 # The application feed entries for an installed container image written   #
-# another way (sameImage).  A Repository without a tag matches every tag. #
-# Keys and order of $apps are kept.                                       #
+# another way (sameImage).  A Repository without a tag matches every tag, #
+# but only when no entry has the tag itself.                              #
 ###########################################################################
 function templatesForImage($apps,$image) {
   if ( ! is_array($apps) ) return [];
-  return array_filter($apps,function($app) use ($image) {
+  $anyTag = array_filter($apps,function($app) use ($image) {
     return isset($app['Repository']) && is_string($app['Repository']) && sameImage($image,$app['Repository'],true);
   });
+  $sameTag = array_filter($anyTag,function($app) use ($image) { return sameImage($image,$app['Repository']); });
+  return $sameTag ?: $anyTag;
 }
 
 if ( ! function_exists("curl_socket") ) {

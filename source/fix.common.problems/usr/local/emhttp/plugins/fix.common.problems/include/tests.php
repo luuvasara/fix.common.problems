@@ -1149,22 +1149,9 @@ function checkForModeration() {
 
   foreach ( $info as $dockerApp ) {
     $image = $dockerApp['Image'];
-    $Repository = str_replace(":latest","",$image);
+    $Repository = preg_replace("/:latest$/","",$image);
 
-    $comments = [];
-    # the same image written another way (owncloud for library/owncloud:latest, docker.io/, a digest, capitals); an exact key below still wins
-    foreach ($moderation as $key => $entry) {
-      if ( isset($entry['ModeratorComment']) && sameImage($image,$key) ) {
-        $comments = $entry;
-        break;
-      }
-    }
-    if ( isset($moderation[$image]['ModeratorComment']) ) {
-      $comments = $moderation[$image];
-    }
-    if ( isset($moderation[$Repository]['ModeratorComment']) ) {
-      $comments = $moderation[$Repository];
-    }
+    $comments = moderationForImage($moderation,$image,[$image,$Repository],"ModeratorComment");
     if ( empty($comments) ) {
       continue;
     }
@@ -1203,7 +1190,7 @@ function pluginNotCompatible() {
     foreach ( $allApps as $app ) {
       if ( isset($app['Plugin']) ) {
         if ( $app['PluginURL'] == $pluginURL ) {
-          if ( isset($moderation[$pluginURL]) ) {
+          if ( is_array($moderation[$pluginURL] ?? null) ) {
             $app = array_merge($app,$moderation[$pluginURL]);
           }
           if ( ! versionCheck($app) ) {
@@ -1815,22 +1802,20 @@ function checkDockerCompatible() {
     $image = $dockerApp['Image'];
     $Repository = explode(":",$image);
     $index = searchArray($allApps,"Repository",$Repository[0]);
-    if ( $index === false ) {
-      $sameImages = templatesForImage($allApps,$image);
-      $index = key($sameImages) ?? false;  # array_key_first() needs PHP 7.3
+    # several templates can use one image: warn only when none of them fits this version of Unraid
+    $candidates = ( $index === false ) ? templatesForImage($allApps,$image) : [$allApps[$index]];
+    $template = null;
+    foreach ( $candidates as $candidate ) {
+      $candidate = array_merge($candidate,moderationForImage($moderation,$image,[$candidate['Repository'],$Repository[0]],"",true));
+      if ( versionCheck($candidate) ) { continue 2; }
+      $template = $template ?? $candidate;
     }
-    if ( $index === false ) { continue;}
-    $template = $allApps[$index];
-    $modKey = isset($moderation[$Repository[0]]) ? $Repository[0] : $template['Repository'];
-    if ( isset($moderation[$modKey]) ) {
-      $template = array_merge($template,$moderation[$modKey]);
-    }
-    if ( ! versionCheck($template) ) {
-      unset($verMsg);
-      if ( $template['MinVer'] ) {
+    if ( $template ) {
+      $verMsg = "";
+      if ( $template['MinVer'] ?? "" ) {
         $verMsg = "Minimum OS Version: Unraid v{$template['MinVer']} ";
       }
-      if ( $template['MaxVer'] ) {
+      if ( $template['MaxVer'] ?? "" ) {
         $verMsg .= "Maximum OS Version: Unraid v{$template['MaxVer']}";
       }
       addWarning("{$template['Name']} ({$template['Repository']}) Incompatible","{$template['Name']} has been flagged as being incompatible with your version of Unraid.  $verMsg");
