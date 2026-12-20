@@ -714,9 +714,9 @@ function write(...$messages){
 #                                                                                                   #
 # Can an image still be pulled? Asked anonymously, the way `docker pull` asks a registry.           #
 #   ok           the registry serves it (HTTP 200)                                                  #
-#   unavailable  the registry refuses it: no such tag (404 MANIFEST_UNKNOWN / NAME_UNKNOWN), or     #
-#                access denied to an anonymous client (401 on Docker Hub, 403 on ghcr.io and        #
-#                lscr.io) while no login for that registry is stored in /root/.docker/config.json.  #
+#   unavailable  the registry itself says so: no such tag (404 MANIFEST_UNKNOWN / NAME_UNKNOWN), or    #
+#                DENIED / UNAUTHORIZED from one of the big public registries while no login for it is   #
+#                stored in /root/.docker/config.json.                                                   #
 #                A registry answers a removed image and a private one the same way.                 #
 #   unknown      no answer, a timeout, 429, a server error, a redirect, a host that is not public,   #
 #                a token service on another host than the registry's own, or a stored login         #
@@ -784,8 +784,16 @@ function fcpPublicIPs($host,$resolve=null) {
   $host = trim($host,"[]");
   $ips = filter_var($host,FILTER_VALIDATE_IP) ? [$host] : ($resolve ? $resolve($host) : (@gethostbynamel($host) ?: []));
   if ( ! $ips ) return [];
-  foreach ($ips as $ip)
+  # the filter flags leave out: carrier NAT (also Tailscale), protocol assignments, benchmarking, multicast
+  $special = ["100.64.0.0/10","192.0.0.0/24","198.18.0.0/15","224.0.0.0/4"];
+  foreach ($ips as $ip) {
     if ( ! filter_var($ip,FILTER_VALIDATE_IP,FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) ) return [];
+    if ( ($long = ip2long($ip)) === false ) continue;
+    foreach ($special as $range) {
+      [$net,$bits] = explode("/",$range);
+      if ( ($long >> (32 - $bits)) === (ip2long($net) >> (32 - $bits)) ) return [];
+    }
+  }
   return array_values($ips);
 }
 
@@ -808,8 +816,20 @@ function fcpRegistryGet($url,$headers=[]) {
     }]);
   $body = curl_exec($ch);
   $code = (int)curl_getinfo($ch,CURLINFO_RESPONSE_CODE);
-  curl_close($ch);
   return [$body === false ? 0 : $code, $head, is_string($body) ? substr($body,0,65536) : ""];
+}
+
+# $get with a limit on the whole: a host that did not answer once is not asked again, and nothing is asked after $seconds.
+function fcpRegistryLimit($get,$seconds) {
+  $end = microtime(true) + $seconds;
+  $down = [];
+  return function($url,$headers=[]) use ($get,$end,&$down) {
+    $host = strtolower((string)parse_url($url,PHP_URL_HOST));
+    if ( isset($down[$host]) || microtime(true) > $end ) return [0,[],""];
+    $answer = $get($url,$headers);
+    if ( ! $answer[0] ) $down[$host] = true;
+    return $answer;
+  };
 }
 
 # The state of one image. $get exists for the tests.
@@ -818,6 +838,12 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
   if ( ! $ref ) return "unknown";
   [$host,$api,$path,$tag] = $ref;
   $login = in_array("*",$logins) || in_array($host,$logins);
+  # A refusal has to come from the registry (a web filter answers 403 too), and from a public one: another registry that
+  # wants a login can simply be a private one.
+  $refused = function($code,$body) use ($host,$login) {
+    if ( $login || ! in_array($host,["docker.io","ghcr.io","lscr.io","quay.io"]) ) return false;
+    return ($code == 401 || $code == 403) && preg_match('/"code"\s*:\s*"(DENIED|UNAUTHORIZED)"/',$body);
+  };
   $accept = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json";
   $url = "https://$api/v2/$path/manifests/$tag";
   [$code,$head,$body] = $get($url,[$accept]);
@@ -829,7 +855,7 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
     if ( preg_match('/[\s"\'<>]/',$realm) || ! fcpRealmOK($api,$realm) ) return "unknown";
     $query = http_build_query(array_filter(["service" => $p['service'] ?? "","scope" => "repository:$path:pull"],"strlen"));
     [$tcode,,$tbody] = $get($realm.(strpos($realm,"?") === false ? "?" : "&").$query,[]);
-    if ( $tcode == 401 || $tcode == 403 ) return $login ? "unknown" : "unavailable";
+    if ( $tcode == 401 || $tcode == 403 ) return $refused($tcode,$tbody) ? "unavailable" : "unknown";
     $token = @json_decode($tbody,true);
     $token = is_array($token) ? (string)($token['token'] ?? $token['access_token'] ?? "") : "";
     if ( $tcode != 200 || $token === "" || preg_match('/[^\x21-\x7E]/',$token) ) return "unknown";
@@ -837,42 +863,47 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
   }
   if ( $code == 200 ) return "ok";
   if ( $code == 404 && preg_match('/"code"\s*:\s*"(MANIFEST_UNKNOWN|NAME_UNKNOWN)"/',$body) ) return "unavailable";
-  if ( $code == 401 || $code == 403 ) return $login ? "unknown" : "unavailable";
-  return "unknown";
+  return $refused($code,$body) ? "unavailable" : "unknown";
 }
 
-# States of several images, each answer kept for 6 hours in $cacheFile. $get and $now exist for the tests.
+# States of several images. Only "ok" is kept, for 6 hours in $cacheFile: a warning has to go away as soon as its cause does.
+# $get and $now exist for the tests.
 function fcpImageStates($images,$cacheFile,$get="fcpRegistryGet",$now=null) {
   $now = $now ?? time();
-  $store = readJsonFile($cacheFile);
+  $store = array_filter(readJsonFile($cacheFile),function($at) use ($now) { return is_int($at) && $at <= $now && $now - $at < 21600; });
   $out = [];
-  $logins = null;
+  $logins = fcpRegistryLogins();
   foreach ( array_unique($images) as $image ) {
-    $s = $store[$image] ?? null;
-    if ( is_array($s) && in_array($s['state'] ?? "",["ok","unavailable","unknown"]) && $now - (int)($s['at'] ?? 0) < 21600 ) {
-      $out[$image] = $s['state'];
-      continue;
-    }
-    $logins = $logins ?? fcpRegistryLogins();
-    $out[$image] = fcpImageState($image,$logins,$get);
-    $store[$image] = ["state" => $out[$image],"at" => $now];
+    $out[$image] = isset($store[$image]) ? "ok" : fcpImageState($image,$logins,$get);
+    if ( $out[$image] == "ok" ) $store[$image] = $store[$image] ?? $now;
   }
-  foreach ( $store as $key => $s ) if ( ! is_array($s) || $now - (int)($s['at'] ?? 0) >= 21600 ) unset($store[$key]);
-  @file_put_contents($cacheFile,json_encode($store,JSON_UNESCAPED_SLASHES));
+  writeJsonFile($cacheFile,$store);
   return $out;
 }
 
-# The image without tag and registry, to notice the same image under another registry.
-function fcpImageBase($image) {
-  $ref = fcpImageRef($image);
-  if ( ! $ref ) return "";
-  return preg_replace('~^library/~',"",$ref[2]);
-}
-
-# A template address without its branch, so master and main compare equal.
+# A template address, with the branches master and main as one. Other branches can hold another version of the app.
 function fcpTemplateURLKey($url) {
   $url = str_replace("/refs/heads/","/",strtolower(trim((string)$url)));
-  return preg_replace('~^https?://raw\.github(?:usercontent)?\.com/([^/]+)/([^/]+)/[^/]+/~','$1/$2/',$url);
+  return preg_replace('~^https?://raw\.github(?:usercontent)?\.com/([^/]+)/([^/]+)/(?:main|master)/~','$1/$2/',$url);
+}
+
+# Where Community Applications has the app of this template address now, when that is another image: with the tag that is
+# installed, or "" when the feed has no such app, only a deprecated or blacklisted one, or more than one answer.
+function fcpMovedImage($apps,$templateURL,$image) {
+  $ref = fcpImageRef($image);
+  $templateURL = fcpTemplateURLKey($templateURL);
+  if ( ! $ref || $templateURL === "" ) return "";
+  $found = [];
+  foreach ($apps as $app) {
+    if ( ! is_array($app) || ! is_string($app['TemplateURL'] ?? null) || ! is_string($app['Repository'] ?? null) ) continue;
+    if ( fcpTemplateURLKey($app['TemplateURL']) !== $templateURL ) continue;
+    if ( ! empty($app['Deprecated']) || ! empty($app['Blacklist']) ) return "";
+    $new = fcpImageRef($app['Repository']);
+    if ( ! $new ) return "";
+    $found[($new[0] == "docker.io" ? "" : $new[0]."/").preg_replace('~^library/~',"",$new[2])] = [$new[0],$new[2]];
+  }
+  if ( count($found) != 1 || reset($found) == [$ref[0],$ref[2]] ) return "";
+  return key($found).":".$ref[3];
 }
 
 ?>
