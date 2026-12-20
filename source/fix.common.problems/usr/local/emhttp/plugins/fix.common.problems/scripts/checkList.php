@@ -83,6 +83,7 @@ $checkList = "
 * Check for minimum 2G memory installed
 * Incompatible docker applications installed
 * Check for CPU overheating
+* Check for Intel Atom C2000 processors of a stepping affected by erratum AVR54
 * Check for Stats plugin installed, but Preclear Not installed
 * Mover logging enabled
 * PHP Warnings enabled via Tips and Tweaks plugin

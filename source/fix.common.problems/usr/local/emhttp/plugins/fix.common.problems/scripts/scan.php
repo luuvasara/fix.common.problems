@@ -147,6 +147,7 @@ if ( $troubleshooting ?? false) {
 	"lessThan2G",
 	"checkDockerCompatible",
 	"CPUoverheat",
+	"atomC2000AVR54",
 	"statsButNoPreclear",
 	"moverLogging",
 	"phpWarnings",
