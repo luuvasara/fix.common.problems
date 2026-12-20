@@ -492,6 +492,64 @@ function dockerUpToDate() {
   }
 }
 
+##################################################################################
+# Check for docker applications whose image can no longer be pulled from its    #
+# registry (removed or made private). Unraid's own update check only shows      #
+# "not available" for these, the same as for a network problem.                #
+##################################################################################
+
+function dockerImageUnavailable() {
+  global $fixPaths, $dockerRunning;
+
+  if ( ! $dockerRunning ) return;
+
+  $DockerClient = new DockerClient();
+  $info = $DockerClient->getDockerContainers();
+  $updateStatus = readJsonFile($fixPaths['dockerUpdateStatus']);
+
+  # only what Unraid's update check could not answer: status undef, or no remote digest.  Without a local digest the image was
+  # never pulled (built on this server), and an image pinned by digest is not updated anyway
+  $ask = [];
+  foreach ($info as $docker) {
+    $status = $updateStatus[$docker['Image']] ?? null;
+    if ( ! is_array($status) || empty($status['local']) || strpos($docker['Image'],"@") !== false ) continue;
+    if ( ($status['status'] ?? "") == "undef" || ($status['remote'] ?? null) === null ) $ask[$docker['Name']] = $docker['Image'];
+  }
+  if ( ! $ask ) return;
+
+  # The template address tells an app from Apps: an image built on this server can have a local digest too, and has none
+  $templateURLs = [];
+  foreach ($ask as $name => $image) {
+    $userTemplate = "{$fixPaths['dockerTemplates']}/my-$name.xml";
+    $xml = is_file($userTemplate) ? @simplexml_load_file($userTemplate) : false;
+    $url = $xml ? trim((string)$xml->TemplateURL) : "";
+    if ( $url && strtolower($url) != "false" ) $templateURLs[$name] = $url;
+  }
+  $ask = array_intersect_key($ask,$templateURLs);
+  if ( ! $ask ) return;
+
+  $cacheFile = $fixPaths['tempFiles']."/registry-state.json";
+  $get = fcpRegistryLimit("fcpRegistryGet",15);
+  $states = fcpImageStates(array_values($ask),$cacheFile,$get);
+  if ( ! in_array("unavailable",$states) ) return;
+  $templates = readJsonFile($fixPaths['templates']);
+  $allApps = is_array($templates['applist'] ?? null) ? $templates['applist'] : [];
+
+  foreach ($ask as $name => $image) {
+    if ( ($states[$image] ?? "") != "unavailable" ) continue;
+    $registry = fcpImageRef($image)[0];
+    $newImage = fcpMovedImage($allApps,$templateURLs[$name],$image);
+    if ( $newImage && fcpImageStates([$newImage],$cacheFile,$get)[$newImage] != "ok" ) $newImage = "";
+
+    $action = "Docker Application <b>$name</b>: its image <b>".htmlspecialchars($image)."</b> can't be pulled from $registry any more. The registry refuses it, as it does for an image that was removed or made private, so Unraid can't update it and a reinstall would fail. ";
+    if ( $newImage )
+      $action .= "Community Applications lists this app with the image <b>".htmlspecialchars($newImage)."</b>, which can be pulled: Docker tab, Edit, set Repository to it, then Apply. Check the app's support thread first if you are not sure. ".addLinkButton("Docker","/Docker");
+    else
+      $action .= "Check the app's support thread or project page for where the image is published now, then change Repository on the Docker tab (Edit, Apply). ".addLinkButton("Docker","/Docker");
+    addWarning("Docker Application <b>$name</b>: image can't be pulled any more",$action);
+  }
+}
+
 ######################################################################
 # Check for docker application's config folders pointed at /mnt/user #
 ######################################################################
