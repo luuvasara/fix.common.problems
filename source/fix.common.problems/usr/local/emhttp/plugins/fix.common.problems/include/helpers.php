@@ -364,8 +364,8 @@ function versionCheck($template) {
   global $unRaidVersion;
 
   # an empty or broken version is no limit
-  $minVer = is_string($template['MinVer'] ?? null) ? trim($template['MinVer']) : "";
-  $maxVer = is_string($template['MaxVer'] ?? null) ? trim($template['MaxVer']) : "";
+  $minVer = is_scalar($template['MinVer'] ?? null) ? trim($template['MinVer']) : "";
+  $maxVer = is_scalar($template['MaxVer'] ?? null) ? trim($template['MaxVer']) : "";
   if ( $minVer !== "" && ( version_compare($minVer,$unRaidVersion) > 0 ) ) { return false; }
   if ( $maxVer !== "" && ( version_compare($maxVer,$unRaidVersion) < 0 ) ) { return false; }
   return true;
