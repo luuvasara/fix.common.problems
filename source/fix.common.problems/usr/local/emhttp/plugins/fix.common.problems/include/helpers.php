@@ -252,7 +252,7 @@ function fullApplicationFeed() {
     return $feed;
   }
   unset($feed);
-  $tempFile = randomFile($fixPaths['tempFiles']);
+  $tempFile = $fixPaths['templatesFull'].".new";  # always the same name: what a killed scan leaves behind is overwritten by the next download
   download_url($fixPaths['application-feed-full'],$tempFile);
   $feed = readJsonFile($tempFile);
   if ( empty($feed['applist']) || ! @rename($tempFile,$fixPaths['templatesFull']) ) {
