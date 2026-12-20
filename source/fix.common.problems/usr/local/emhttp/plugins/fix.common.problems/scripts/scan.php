@@ -10,6 +10,7 @@
 #                                      #
 ########################################
 $docroot = $docroot ?? $_SERVER['DOCUMENT_ROOT'] ?: '/usr/local/emhttp';
+ini_set("memory_limit","512M"); # the decoded application feed no longer fits in the default 256M
 
 
 require_once("/usr/local/emhttp/plugins/fix.common.problems/include/paths.php");
@@ -121,6 +122,7 @@ if ( $troubleshooting ?? false) {
 	"shareIncludeExcludeSet",
 	"shareIncludeExcludeSameDisk",
 	"UDmountedSlaveMode",
+	"shutdownTimeoutFit",
 	"checkNotifications",
 	"blacklistedPluginsInstalled",
 	"illegalShareName",
@@ -129,6 +131,7 @@ if ( $troubleshooting ?? false) {
 	/* "cacheFloorTests", */
 	"checkForHack",
 	"checkForModeration",
+	"templateRequiredFields",
 	"pluginNotCompatible",
 	"cacheOnlyNoCache",
 	"shareNameSameAsDiskName",
@@ -144,6 +147,7 @@ if ( $troubleshooting ?? false) {
 	"lessThan2G",
 	"checkDockerCompatible",
 	"CPUoverheat",
+	"atomC2000AVR54",
 	"statsButNoPreclear",
 	"moverLogging",
 	"phpWarnings",
@@ -154,11 +158,13 @@ if ( $troubleshooting ?? false) {
 	"writeCacheDisabled",
 	"updatePluginSupport",
 	"flashSyslog",
+	"staleScrubBalanceSchedules",
 	"sysdream",
 	"legacyVFIO",
 	"checkBonding",
 	"checkSameNetwork",
 	"jumboFrames",
+	"aspmNotDisabled",
 //	"extraPackages",
 	"authorizedKeysInGo",
 	"reservedUserName",
@@ -169,6 +175,7 @@ if ( $troubleshooting ?? false) {
 	"unknownPluginInstalled",
 	"testDockerOptsIp",
 	"wrongCachePoolFiles",
+	"nocowMismatch",
 	"corruptFlash",
 	"dockerUpdatePatch",
 	"macvlan",
@@ -176,6 +183,7 @@ if ( $troubleshooting ?? false) {
 //	"checkRealtek",
 	"macvlanfix",
 	"dockerPatch6812",
+	"networkContainerGone",
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
