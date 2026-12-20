@@ -2304,13 +2304,13 @@ function networkContainerGone() {
     if ( $xml && preg_match("/^container:([A-Za-z0-9][A-Za-z0-9_.-]*)$/",trim((string)$xml->Network),$match) ) { $wanted = $match[1]; }
     elseif ( $xml && preg_match("/--net(?:work)?(?:=|\s+)[\"']?container:([A-Za-z0-9][A-Za-z0-9_.-]*)/",(string)$xml->ExtraParams,$match) ) { $wanted = $match[1]; }
     if ( $wanted !== "" && isset($known[$wanted]) ) {
-      $fix = "<b>$wanted</b> was recreated, for example by an update, so it now has a new ID, and $name still points at the old one. This mostly happens after unattended updates. Open the Docker page and, if asked, confirm the rebuild, or edit $name and select Apply: ";
+      $fix = "<b>$wanted</b> was recreated, for example by an update, so it now has a new ID, and $name still points at the old one. This mostly happens after unattended updates. Open the Docker page and, if asked, confirm the rebuild, or edit $name and select Apply: ".addLinkButton("Docker","/Docker");
     } else {
-      $fix = ($wanted !== "" ? "There is no container named <b>$wanted</b> any more. " : "")."Restore or reinstall the network container under the same name first, or edit $name and choose another network. Do not just select Apply on $name while the network container is missing: it can be saved without a network. ";
+      $fix = ($wanted !== "" ? "There is no container named <b>$wanted</b> any more. " : "")."Either restore or reinstall the network container under the same name first, then edit $name and select Apply, or edit $name and choose another network. Do this before you open the Docker page: while the network container is missing, Unraid can rebuild $name without any network. ";
     }
     addWarning("Docker application <b>$name</b> has lost its network: the container whose network it uses no longer exists",
       "$name uses the network of another container (Network Type <b>container:</b>, for example an app routed through a VPN container). $now ".$fix.
-      addLinkButton("Docker","/Docker").addLinkButton("Edit $name","/Docker/UpdateContainer?xmlTemplate=edit:$template"));
+      addLinkButton("Edit $name","/Docker/UpdateContainer?xmlTemplate=edit:$template"));
   }
 }
 
