@@ -38,5 +38,10 @@ $fixPaths['OOMacknowledge']             = $fixPaths['tempFiles']."/OOMFlag";
 $fixPaths['Traceacknowledge']           = $fixPaths['tempFiles']."/CallTraceFlag";
 $fixPaths['MCEacknowledge']             = $fixPaths['tempFiles']."/mceFlag";
 $fixPaths['docker.cfg']                 = "/boot/config/docker.cfg";
+$fixPaths['dockerTemplates']           = "/boot/config/plugins/dockerMan/templates-user";
 $fixPaths['scanRunning']                = $fixPaths['tempFiles']."/scanRunning";
+$fixPaths['cpuinfo']                    = "/proc/cpuinfo";
+#$fixPaths['cpuinfo']                   = "/tmp/GitHub/cpuinfo";                  # ONLY REMOVE COMMENT FOR TESTING
+$fixPaths['socBridge']                  = "/sys/bus/pci/devices/0000:00:00.0";
+#$fixPaths['socBridge']                 = "/tmp/GitHub/socBridge";                # ONLY REMOVE COMMENT FOR TESTING
 ?>
