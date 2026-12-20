@@ -1431,7 +1431,8 @@ function aspmNotDisabled() {
     while ( ($line = fgets($file,8192)) !== false ) {
       if ( strpos($line,"can't disable ASPM; OS doesn't have ASPM control") !== false ) {
         if ( preg_match("~^$stamp kernel: ([A-Za-z0-9_-]{1,32}) ($pci): can't disable ASPM; OS doesn't have ASPM control\s*$~",$line,$match) ) {
-          $devices[$match[2]] = $match[1];
+          # "pci" is the bus, not a driver: a kernel quirk asked, before a driver was loaded
+          if ( $match[1] != "pci" ) { $devices[$match[2]] = $match[1]; }
         }
       } elseif ( strpos($line,"Link is Down") !== false ) {
         if ( preg_match("~^$stamp kernel: [A-Za-z0-9_-]{1,32} ($pci) .*Link is Down\s*$~",$line,$match) ) {
@@ -1444,8 +1445,7 @@ function aspmNotDisabled() {
   ksort($devices);
   foreach ($devices as $address => $driver) {
     # r8169 keeps ASPM off in the chip itself when Linux does not control it, so what the link shows says nothing there.
-    # "pci" is the bus, not a driver: a kernel quirk asked, before a driver was loaded.
-    if ( $driver == "r8169" || $driver == "pci" ) { continue; }
+    if ( $driver == "r8169" ) { continue; }
     # The kernel logs the line whatever the current setting is, so only a device that has ASPM enabled right now is reported.
     # A device that is gone, or whose setting cannot be read, is not reported.
     if ( ! is_dir("/sys/bus/pci/devices/$address") ) { continue; }
