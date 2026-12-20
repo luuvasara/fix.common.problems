@@ -1517,7 +1517,7 @@ function templateURLMissing() {
 
 ##########################################################################################
 # Check for docker applications whose current template has required fields with no      #
-# default that the saved template does not have, or a variable that has been renamed     #
+# default that the saved template does not have                                          #
 ##########################################################################################
 
 function templateRequiredFields() {
@@ -1553,7 +1553,7 @@ function templateRequiredFields() {
       if ( $type == "path" && strlen($target) > 1 ) { $target = rtrim($target,"/"); }
       $key = ($type == "port") ? "port:$target/".(strtolower(trim($a['Mode'] ?? "")) ?: "tcp") : "$type:$target";
       $out[$key] = ['type'=>$type,'target'=>$target,'name'=>strtolower(trim($a['Name'] ?? "")),'disabled'=>$disabled,
-                    'required'=>strtolower($a['Required'] ?? "") == "true",'noDefault'=>trim($a['Default'] ?? "") === ""];
+                    'required'=>strtolower($a['Required'] ?? "") == "true",'noDefault'=>trim($a['Default'] ?? "") === "" && trim($a['value'] ?? "") === ""];
     }
     return $out;
   };
@@ -1565,8 +1565,6 @@ function templateRequiredFields() {
 
   $apps = [];
   $byUrl = [];
-  $byRepo = [];
-  $byBase = [];
   foreach ($feed['applist'] as $app) {
     if ( ! is_array($app) || ! empty($app['Plugin']) || ! is_string($app['Repository'] ?? null) || empty($app['Config']) ) { continue; }
     $i = count($apps);
@@ -1576,8 +1574,6 @@ function templateRequiredFields() {
       $key = $urlKey($app[$k]);
       if ( ! in_array($i,$byUrl[$key] ?? [],true) ) { $byUrl[$key][] = $i; }  # both addresses of one app count once
     }
-    $byRepo[$repoKey($app['Repository'])][] = $i;
-    $byBase[$baseKey($app['Repository'])][] = $i;
   }
 
   $dockerClient = new DockerClient();
@@ -1585,37 +1581,26 @@ function templateRequiredFields() {
   $myTemplates = $dockerTemplates->getAllInfo();
   foreach ($dockerClient->getDockerContainers() as $container) {
     $name = $container['Name'];
-    # the saved template Docker Manager uses for this container (found by its Name), else the usual file name
+    # the saved template Docker Manager uses for this container; none when something else made it (compose, docker run)
     $templateFile = $myTemplates[$name]['template'] ?? "";
-    if ( ! $templateFile || ! is_file($templateFile) ) { $templateFile = $dockerTemplates->getUserTemplate($name) ?: $fixPaths['dockerTemplates']."/my-$name.xml"; }
+    if ( ! $templateFile || ! is_file($templateFile) ) { continue; }
     $xml = @simplexml_load_file($templateFile);
     if ( ! $xml ) { continue; }
     # a version 2 template (what Docker Manager saves) without Config lines has no fields; an old version 1 template is not compared
     if ( ! isset($xml->Config) && (string)$xml['version'] != "2" ) { continue; }
-    $repo = $repoKey((string)$xml->Repository);
+    $image = $baseKey((string)$xml->Repository);
     $url = trim((string)$xml->TemplateURL);
 
-    # match by template address, then by image, then by the image on another registry;
-    # several templates and nothing to tell them apart means no match
+    # match by template address, and the image has to be the same (it may have moved to another registry);
+    # no match, or several and nothing to tell them apart, means nothing is compared
     $found = ($url && strtolower($url) != "false") ? ($byUrl[$urlKey($url)] ?? []) : [];
-    $support = trim((string)$xml->Support);
-    $project = trim((string)$xml->Project);
-    $sameSupport = function($candidates) use ($apps,$support,$project) {
-      return array_values(array_filter($candidates,function($i) use ($apps,$support,$project) {
+    $found = array_values(array_filter($found,function($i) use ($apps,$baseKey,$image) { return $baseKey($apps[$i]['Repository']) == $image; }));
+    if ( count($found) > 1 ) {
+      $support = trim((string)$xml->Support);
+      $project = trim((string)$xml->Project);
+      $found = array_values(array_filter($found,function($i) use ($apps,$support,$project) {
         return ($support && ($apps[$i]['Support'] ?? "") == $support) || ($project && ($apps[$i]['Project'] ?? "") == $project);
       }));
-    };
-    if ( count($found) > 1 ) {
-      $found = array_values(array_filter($found,function($i) use ($apps,$repoKey,$repo) { return $repoKey($apps[$i]['Repository']) == $repo; }));
-    }
-    if ( count($found) > 1 ) { $found = $sameSupport($found); }
-    foreach ([$byRepo[$repo] ?? [],$byBase[$baseKey($repo)] ?? []] as $candidates) {
-      if ( $found ) { break; }
-      if ( count($candidates) > 1 ) {
-        $candidates = $sameSupport($candidates);
-        if ( count($candidates) != 1 ) { break; }
-      }
-      $found = $candidates;
     }
     if ( count($found) != 1 ) { continue; }
 
@@ -1627,25 +1612,29 @@ function templateRequiredFields() {
       $savedConfigs[] = array_map('strval',iterator_to_array($config->attributes()));
     }
     $saved = $fields($savedConfigs);
-    $sharedNetwork = stripos((string)$xml->Network,"container:") === 0 || preg_match('/--(net|network)(=|\s+)[\'"]?container:/',(string)$xml->ExtraParams);
+    $extra = (string)$xml->ExtraParams;
+    # port mappings do nothing on the host's or another container's network
+    $noPorts = preg_match('/^(host|none|container:)/i',trim((string)$xml->Network)) || preg_match('/--(net|network)(=|\s+)[\'"]?(host|none|container:)/',$extra);
+    # set through Extra Parameters instead of a field
+    $inExtra = function($field) use ($extra) {
+      $target = preg_quote($field['target'],"~");
+      if ( $field['type'] == "variable" ) { return preg_match('~--env-file|(^|\s)(-e|--env)(=|\s*)["\']?'.$target.'(=|["\'\s]|$)~',$extra); }
+      if ( $field['type'] == "path" ) { return preg_match('~(:|target=|dst=|destination=)'.$target.'/?(["\':,\s]|$)~',$extra); }
+      return preg_match('~(^|\s)(-p|--publish)(=|\s*)["\']?(\S*:)?'.$target.'(/|["\'\s]|$)~',$extra);
+    };
 
     $missing = [];
     foreach ($current as $key => $field) {
-      if ( isset($saved[$key]) || $field['disabled'] ) { continue; }
-      if ( $sharedNetwork && $field['type'] == "port" ) { continue; }
-      # same display name and type at another target: a renamed variable, or the user's own choice of path, port or device
-      $moved = null;
-      foreach ($saved as $savedKey => $savedField) {
-        if ( ! isset($current[$savedKey]) && $field['name'] && $savedField['type'] == $field['type'] && $savedField['name'] == $field['name'] ) {
-          $moved = $savedField;
-          break;
+      if ( ! $field['required'] || ! $field['noDefault'] || $field['disabled'] || isset($saved[$key]) ) { continue; }
+      if ( $field['target'] === "" || ! in_array($field['type'],['path','port','variable']) ) { continue; }
+      if ( ($noPorts && $field['type'] == "port") || $inExtra($field) ) { continue; }
+      # a path or port with the same name at another target is the user's own choice
+      if ( $field['type'] != "variable" && $field['name'] ) {
+        foreach ($saved as $savedKey => $savedField) {
+          if ( ! isset($current[$savedKey]) && $savedField['type'] == $field['type'] && $savedField['name'] == $field['name'] ) { continue 2; }
         }
       }
-      if ( $moved && $field['required'] && $field['type'] == "variable" ) {
-        $missing[] = "Variable <b>".htmlspecialchars($field['target'])."</b> (your container has it as <b>".htmlspecialchars($moved['target'])."</b>)";
-      } elseif ( ! $moved && $field['required'] && $field['noDefault'] && in_array($field['type'],['path','port','variable']) ) {
-        $missing[] = ucfirst($field['type'])." <b>".htmlspecialchars($field['target'])."</b> (required, no default)";
-      }
+      $missing[] = ucfirst($field['type'])." <b>".htmlspecialchars($field['target'])."</b> (required, no default)";
     }
     if ( $missing ) {
       addOther("Docker application <b>$name</b> is missing settings that its template now asks for","The current template for <b>$name</b> has: ".implode(", ",$missing).". This is not an error by itself: your container may provide the same thing another way, and nothing has been changed. If the application needs it, edit the container and add the field with the target shown.");
