@@ -26,7 +26,7 @@ function displayErrors() {
   } else {
     foreach ($errors as $error) {
       $o .= "<tr><td>".$error['error']."</td><td>".$error['suggestion']."</td>";
-      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Error' onclick='ignoreError(&quot;".strip_tags($error['error'])."&quot;,&quot;error&quot;,this.id);'></td></tr>";
+      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Error' onclick='ignoreError(".jsArg(ignoreKey($error['error'])).",&quot;error&quot;,this.id);'></td></tr>";
     }
   }
   $o .= "</table>";
@@ -38,7 +38,7 @@ function displayErrors() {
   } else {
     foreach ($warnings as $warning) {
       $o .= "<tr><td>".$warning['error']."</td><td>".$warning['suggestion']."</td>";
-      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Warning' onclick='ignoreError(&quot;".strip_tags($warning['error'])."&quot;,&quot;warning&quot;,this.id);'></td></tr>";
+      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Warning' onclick='ignoreError(".jsArg(ignoreKey($warning['error'])).",&quot;warning&quot;,this.id);'></td></tr>";
     }
   }
   $o .= "</table>";
@@ -48,7 +48,7 @@ function displayErrors() {
     $o .= "<thead><th width='25%'>Other Comments</th><th width='60%'>Comments</th><th></thead>";
     foreach ($others as $other) {
       $o .= "<tr><td>".$other['error']."</td><td>".$other['suggestion']."</td>";      
-      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Comment' onclick='ignoreError(&quot;".strip_tags($other['error'])."&quot;,&quot;other comment&quot;,this.id);'></td></tr>";
+      $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Comment' onclick='ignoreError(".jsArg(ignoreKey($other['error'])).",&quot;other comment&quot;,this.id);'></td></tr>";
     }
     $o .= "</table>";
   }
@@ -58,7 +58,7 @@ function displayErrors() {
     $o .= "<thead><th width='25%'>Ignored Errors & Warnings</th><th width='60%'>Suggested Fix</th><th></th></thead>";
     foreach ($ignored as $ignore) {
       $o .= "<tr><td>".$ignore['error']."</td><td>".$ignore['suggestion']."</td>";
-      $o .= "<td><input type='button' id='".mt_rand()."' value='Monitor Warning / Error' onclick='readdError(&quot;".strip_tags(htmlentities($ignore['error'],ENT_QUOTES))."&quot;,this.id);';></td></tr>";
+      $o .= "<td><input type='button' id='".mt_rand()."' value='Monitor Warning / Error' onclick='readdError(".jsArg(ignoreKey($ignore['error'])).",this.id);';></td></tr>";
     }
     $o .= "</table>";
     $o .= "<center>";
@@ -69,7 +69,7 @@ function displayErrors() {
     $o .= "<thead><th width='85%'>All Ignored Errors & Warnings</th><th></th></thead>";
     $ignores = array_keys($ignoreList);
     foreach ($ignores as $ignore) {
-      $o .= "<tr><td>$ignore</td><td><input type='button' id='".mt_rand()."' value='Monitor Warning / Error' onclick='readdError(&quot;".htmlentities($ignore,ENT_QUOTES)."&quot;,this.id);'</td></tr>";
+      $o .= "<tr><td>".htmlspecialchars($ignore,ENT_QUOTES)."</td><td><input type='button' id='".mt_rand()."' value='Monitor Warning / Error' onclick='readdError(".jsArg($ignore).",this.id);'</td></tr>";
     }
     $o .= "</table>";
   }
@@ -111,13 +111,13 @@ switch ($_POST['action']) {
     exec("/usr/local/emhttp/plugins/fix.common.problems/scripts/applyFrequency.php");
     break;
   case 'ignoreError':
-    $ignore = isset($_POST['error']) ? urldecode(($_POST['error'])) : "";
+    $ignore = $_POST['error'] ?? "";
     $ignoreList = readJsonFile($fixPaths['ignoreList']);
     $ignoreList[$ignore] = "true";
     writeJsonFile($fixPaths['ignoreList'],$ignoreList);
     break;
   case 'readdError':
-    $ignore = isset($_POST['error']) ? urldecode(($_POST['error'])) : "";
+    $ignore = $_POST['error'] ?? "";
     $ignoreList = readJsonFile($fixPaths['ignoreList']);
     unset($ignoreList[$ignore]);
     writeJsonFile($fixPaths['ignoreList'],$ignoreList);
