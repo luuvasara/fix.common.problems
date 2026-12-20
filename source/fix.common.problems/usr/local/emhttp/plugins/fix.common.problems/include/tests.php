@@ -1880,7 +1880,8 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   @file_put_contents($stateFile,json_encode($sample));
   if ( $perDay <= $maxPerDay ) return;
 
-  # Which folders changed in the window. Unraid OS updates and plugin packages are one-off bursts, not a writer to fix.
+  # Which folders changed in the window. Unraid OS updates and plugin installs and updates (the .plg itself or a
+  # package) are one-off bursts, not a writer to fix.
   $groups = [];
   $burst = false;
   $seen = 0;
@@ -1890,7 +1891,7 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
       if ( ++$seen > 50000 ) break;
       if ( $info->isLink() || $info->getMTime() < $from['time'] || $info->getMTime() > $now ) continue;
       $rel = substr($path,strlen("/boot/"));
-      if ( preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel) ) { $burst = true; continue; }
+      if ( preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+\.plg|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel) ) { $burst = true; continue; }
       $key = preg_match("#^config/plugins/[^/]+#",$rel,$m) ? $m[0] : ($info->isDir() ? $rel : (dirname($rel) == "." ? "/" : dirname($rel)));
       $groups[$key]['count'] = ($groups[$key]['count'] ?? 0) + 1;
       if ( ! $info->isDir() && $info->getMTime() >= ($groups[$key]['fileTime'] ?? 0) ) {
