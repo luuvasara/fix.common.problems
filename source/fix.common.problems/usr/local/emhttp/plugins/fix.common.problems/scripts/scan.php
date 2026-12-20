@@ -10,6 +10,7 @@
 #                                      #
 ########################################
 $docroot = $docroot ?? $_SERVER['DOCUMENT_ROOT'] ?: '/usr/local/emhttp';
+ini_set("memory_limit","512M"); # the decoded application feed no longer fits in the default 256M
 
 
 require_once("/usr/local/emhttp/plugins/fix.common.problems/include/paths.php");
