@@ -1641,14 +1641,14 @@ function templateRequiredFields() {
           break;
         }
       }
-      if ( $moved && $field['type'] == "variable" ) {
+      if ( $moved && $field['required'] && $field['type'] == "variable" ) {
         $missing[] = "Variable <b>".htmlspecialchars($field['target'])."</b> (your container has it as <b>".htmlspecialchars($moved['target'])."</b>)";
       } elseif ( ! $moved && $field['required'] && $field['noDefault'] && in_array($field['type'],['path','port','variable']) ) {
         $missing[] = ucfirst($field['type'])." <b>".htmlspecialchars($field['target'])."</b> (required, no default)";
       }
     }
     if ( $missing ) {
-      addOther("Docker application <b>$name</b> is missing settings that its template now asks for","The current template for <b>$name</b> has: ".implode(", ",$missing).". This is not an error by itself: your container may provide the same thing another way, and nothing has been changed. If the application needs it, edit the container and add the field with the target shown. Optional help: the <a href='https://github.com/luuvasara/unraid-chronostasis' target='_blank'>Chronostasis</a> plugin compares a saved template with the current one field by field.");
+      addOther("Docker application <b>$name</b> is missing settings that its template now asks for","The current template for <b>$name</b> has: ".implode(", ",$missing).". This is not an error by itself: your container may provide the same thing another way, and nothing has been changed. If the application needs it, edit the container and add the field with the target shown.");
     }
   }
 }
