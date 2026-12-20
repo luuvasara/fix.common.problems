@@ -90,6 +90,7 @@ $checkList = "
 * Check for deprecated --cpuset-cpus in extraparameters AND via CPU pinning via GUI
 * Check for collisions on CPU isolation and Docker CPU pinning (multiple collisions only)
 * Check for invalid docker template xml's
+* Check for docker applications using the network of a container that no longer exists
 * Check for write cache disabled on drives
 * Check for syslog being mirrored to flash drive
 * Check for UD installed but not UD+

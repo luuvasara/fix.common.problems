@@ -2589,6 +2589,64 @@ function legacyMyServers() {
   }
 }
 
+##############################################################################
+# Container that uses the network of another container which no longer exists #
+##############################################################################
+function networkContainerGone() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  if ( ! $dockerRunning ) { return; }
+
+  # Docker keeps the network container's ID in NetworkMode (container:<id>). When that container is
+  # recreated (update, Apply) it gets a new ID, and the containers using its network are left with
+  # only loopback until they are rebuilt.
+  exec("timeout 20 docker ps -a --no-trunc --format='{{.ID}} {{.Names}}' 2>/dev/null",$rows,$exitCode);
+  if ( $exitCode !== 0 ) { return; }   # a partial list would make existing containers look gone
+  $known = [];
+  foreach ( $rows as $row ) {
+    [$id,$names] = array_pad(explode(" ",$row,2),2,"");
+    $ids[] = $id;
+    foreach ( array_merge([$id],explode(",",$names)) as $key ) { $known[$key] = true; }
+  }
+  if ( ! isset($ids) ) { return; }
+
+  $DockerTemplates = new DockerTemplates();
+  exec("timeout 20 docker inspect --format='{{.Name}} {{.State.Status}} {{.HostConfig.NetworkMode}}' ".implode(" ",array_map("escapeshellarg",$ids))." 2>/dev/null",$modes);
+  foreach ( $modes as $row ) {
+    [$name,$state,$mode] = array_pad(explode(" ",ltrim($row,"/"),3),3,"");
+    if ( strncmp($mode,"container:",10) ) { continue; }
+    $net = substr($mode,10);
+    if ( $net === "" || isset($known[$net]) ) { continue; }
+    # Only containers with a template: Unraid can rebuild those, the others were made outside of it (docker run, compose)
+    $template = $DockerTemplates->getUserTemplate($name);
+    if ( ! $template ) { continue; }
+    # Ask Docker itself: only its answer that there is no such container counts, not a time-out or another error
+    $answer = [];
+    exec("timeout 10 docker container inspect --format='{{.Id}}' ".escapeshellarg($net)." 2>&1",$answer);
+    if ( ! preg_grep("/no such container/i",$answer) ) { continue; }
+
+    if ( $state == "running" || $state == "paused" ) {
+      $now = "It still shows as running (and healthy, if it has a health check), but only loopback (lo) is left inside it, so it cannot reach anything over the network and cannot be reached.";
+    } else {
+      $now = "It will not start until it is rebuilt: Docker reports <em>joining network namespace of container: No such container</em>.";
+    }
+
+    # The name of the network container, as the template has it
+    $xml = is_file($template) ? @simplexml_load_file($template) : false;
+    $wanted = "";
+    if ( $xml && preg_match("/^container:([A-Za-z0-9][A-Za-z0-9_.-]*)$/",trim((string)$xml->Network),$match) ) { $wanted = $match[1]; }
+    elseif ( $xml && preg_match("/--net(?:work)?(?:=|\s+)[\"']?container:([A-Za-z0-9][A-Za-z0-9_.-]*)/",(string)$xml->ExtraParams,$match) ) { $wanted = $match[1]; }
+    if ( $wanted !== "" && isset($known[$wanted]) ) {
+      $fix = "<b>$wanted</b> was recreated, for example by an update, so it now has a new ID, and $name still points at the old one. This mostly happens after unattended updates. Open the Docker page and, if asked, confirm the rebuild, or edit $name and select Apply: ".addLinkButton("Docker","/Docker");
+    } else {
+      $fix = ($wanted !== "" ? "There is no container named <b>$wanted</b> any more. " : "")."Either restore or reinstall the network container under the same name first, then edit $name and select Apply, or edit $name and choose another network. Do this before you open the Docker page: while the network container is missing, Unraid can rebuild $name without any network. ";
+    }
+    addWarning("Docker application <b>$name</b> has lost its network: the container whose network it uses no longer exists",
+      "$name uses the network of another container (Network Type <b>container:</b>, for example an app routed through a VPN container). $now ".$fix.
+      addLinkButton("Edit $name","/Docker/UpdateContainer?xmlTemplate=edit:$template"));
+  }
+}
+
 function checkServerDate() {
   $currentDate = strtotime(date("Y-m-d"));
   $caVersion = preg_replace("/[^0-9.]/","",plugin("version","/var/log/plugins/fix.common.problems.plg"));

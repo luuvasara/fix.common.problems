@@ -180,6 +180,7 @@ if ( $troubleshooting ?? false) {
 //	"checkRealtek",
 	"macvlanfix",
 	"dockerPatch6812",
+	"networkContainerGone",
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
