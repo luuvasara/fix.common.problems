@@ -77,6 +77,71 @@ function displayErrors() {
 }
 
 
+# What is known about the last scan, from the record scan.php writes when it starts and again as its last step:
+#   current    - it finished, and the result on disk is the one it left
+#   running    - a scan is running now
+#   none       - no scan has left any trace since boot
+#   unfinished - everything else
+function scanState() {
+  global $fixPaths;
+
+  $pid = trim(@file_get_contents($fixPaths['scanRunning']) ?: "");
+  if ( ctype_digit($pid) && strpos(@file_get_contents("/proc/$pid/cmdline") ?: "","scan.php") !== false ) {
+    return "running";
+  }
+  # read only now: a scan that ended a moment ago has written its record
+  $status = readJsonFile($fixPaths['scanStatus']);
+  $result = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
+
+  if ( isset($status['finished'],$status['result']) && is_int($status['pid'] ?? null) && (string)$status['pid'] === $pid && $status['result'] === $result ) {
+    return "current";
+  }
+  if ( ! is_file($fixPaths['scanStatus']) && ! is_file($fixPaths['scanRunning']) && ! is_file($fixPaths['errors']) ) {
+    return "none";
+  }
+  return "unfinished";
+}
+
+# The errors and warnings of the last scan, but only when that scan is known to have finished.
+# $exitCode is the exit code of a scan that was just run from the page; 75 means it did not start, because another scan is running
+function scanResults($exitCode = null) {
+  global $fixPaths;
+
+  if ( $exitCode === 75 ) {
+    $state = "running";
+  } else {
+    $state = $exitCode ? "unfinished" : scanState();
+  }
+  if ( $state == "current" ) {
+    $record = @file_get_contents($fixPaths['scanStatus']);
+    $o = displayErrors();
+    # list it only when the record and the result are still the same after the list was built: another scan may have started meanwhile
+    $state = scanState();
+    if ( $state == "current" && $record === @file_get_contents($fixPaths['scanStatus']) ) {
+      return $o;
+    }
+    if ( $state != "running" ) {
+      $state = "unfinished";
+    }
+  }
+  $status = readJsonFile($fixPaths['scanStatus']);
+  $started = "";
+  if ( is_int($status['started'] ?? null) && ! isset($status['finished']) ) {
+    $started = "  It started on ".htmlspecialchars(date("l F dS g:i A",$status['started'])).".";
+  }
+  if ( $state == "running" ) {
+    $title = "Scan In Progress";
+    $text = "<b>A scan is in progress.</b>$started  Press Rescan after it has finished to list what it found.";
+  } elseif ( $state == "none" && $exitCode === null ) {
+    $title = "No Scan Yet";
+    $text = "<b>No scan has run yet since the server started.</b>  Press Rescan to scan now.";
+  } else {
+    $title = "Scan Not Completed";
+    $text = "<b>The last scan did not finish</b>, so no errors or warnings can be listed.$started  /var/log/phplog may show why.  Press Rescan to try again.";
+  }
+  return "<table class='tablesorter'><thead><th>$title</th></thead><tr><td>$text</td></tr></table>";
+}
+
 switch ($_POST['action']) {
   case 'acknowledgeOOM':
     file_put_contents($fixPaths['OOMacknowledge'],"OOM Errors Acknowledged");
@@ -88,15 +153,22 @@ switch ($_POST['action']) {
     file_put_contents($fixPaths['MCEacknowledge'],"MCE Acknowledged");
     break;
   case 'scan':
-    exec("/usr/local/emhttp/plugins/fix.common.problems/scripts/scan.php 1",$output);
+    exec("/usr/local/emhttp/plugins/fix.common.problems/scripts/scan.php 1",$output,$exitCode);
     if ($output) {
 			$out = "";
       foreach ($output as $line) {
         $out .= $line."<br>";
       }
     }
-		$results['errors'] = displayErrors();
-		publish("fixscan",json_encode($results,JSON_UNESCAPED_SLASHES));
+		ob_start();  # a PHP warning shown on the page would make the answer below unreadable
+		$results['errors'] = scanResults($exitCode);
+		ob_end_clean();
+		# lets the page tell the answer to its own request from an older message still held in the channel
+		$results['id'] = intval($_POST['id'] ?? 0);
+		$results = json_encode($results,JSON_UNESCAPED_SLASHES);
+		publish("fixscan",$results);
+		# also as the answer to the request itself: the channel holds one message, and the progress of another scan can replace it
+		echo $results;
     break;
   case 'apply':
     $settings['frequency'] =isset($_POST['frequency']) ? urldecode(($_POST['frequency'])) : "";
@@ -136,7 +208,7 @@ switch ($_POST['action']) {
     break;
     
   case 'getTimeStamp':
-    if ( is_file("/tmp/fix.common.problems/errors.json") && (time() - @filemtime("/tmp/fix.common.problems/errors.json") ) < 3600 ) {
+    if ( is_file("/tmp/fix.common.problems/errors.json") && (time() - @filemtime("/tmp/fix.common.problems/errors.json") ) < 3600 && scanState() != "unfinished" ) {
       $errorTimeStamp = date("l F dS  g:i A",filemtime("/tmp/fix.common.problems/errors.json"));
       echo $errorTimeStamp;
     } else {
@@ -145,7 +217,7 @@ switch ($_POST['action']) {
     }
     break;
   case 'displayErrors':
-    echo displayErrors();
+    echo scanResults();
     break;
   
   case 'checkExtendedStatus':

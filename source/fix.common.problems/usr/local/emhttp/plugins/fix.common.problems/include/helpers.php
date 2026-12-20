@@ -50,7 +50,9 @@ if ( ! function_exists("my_parse_ini_string") ) {
 ###########################################################################
 
 function ignoreKey($description) {
-  return html_entity_decode(strip_tags($description),ENT_QUOTES|ENT_HTML5,"UTF-8");
+  $key = html_entity_decode(strip_tags($description),ENT_QUOTES|ENT_HTML5,"UTF-8");
+  # bytes that are not valid UTF-8 are replaced the same way as in the saved files
+  return json_decode(json_encode($key,JSON_INVALID_UTF8_SUBSTITUTE));
 }
 
 function isIgnored($description) {
@@ -262,7 +264,12 @@ function fullApplicationFeed() {
 }
 
 function writeJsonFile($filename,$jsonArray) {
-  file_put_contents_atomic($filename,json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT));
+  file_put_contents_atomic($filename,jsonFileText($jsonArray));
+}
+
+# A share or file name can hold bytes that are not valid UTF-8; without the substitution one of them leaves the whole file empty
+function jsonFileText($jsonArray) {
+  return json_encode($jsonArray, JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT | JSON_INVALID_UTF8_SUBSTITUTE);
 }
 
 ##############################################################

@@ -20,11 +20,20 @@ require_once("/usr/local/emhttp/plugins/fix.common.problems/include/tests.php");
 
 exec("mkdir -p ".$fixPaths['tempFiles']);
 
-if ( is_file($fixPaths['scanRunning']) && file_exists("/proc/".@file_get_contents($fixPaths['scanRunning'])) ) {
-	exit();
+# Only one scan at a time.  The lock ends with this process, however it ends ("e": the commands it starts do not inherit the lock)
+
+$scanLock = fopen($fixPaths['scanLock'],"ce");
+if ( $scanLock && ! flock($scanLock,LOCK_EX|LOCK_NB) ) {
+	exit(($argv[1] ?? "") == "1" ? 75 : 0);  # 75 tells the page (fixExec.php) that another scan is running
 }
 
 file_put_contents($fixPaths['scanRunning'],getmypid());
+
+# Record that this scan started.  The page lists results only after the same record says the scan also finished
+
+$previousScan = readJsonFile($fixPaths['scanStatus']);
+$scanStatus = array("pid"=>getmypid(),"started"=>time());
+writeJsonFile($fixPaths['scanStatus'],$scanStatus);
 
 libxml_use_internal_errors(true);
 
@@ -62,6 +71,10 @@ if ( ! ($fixSettings['disableSpinUp'] ?? "") ) { $fixSettings['disableSpinUp'] =
 if ( ! ($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
 if ( ! ($fixSettings['logIgnored'] ?? "") ) { $fixSettings['logIgnored'] = "yes"; }
 if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerContainerCheck'] = "true"; }
+
+if ( isset($previousScan['started']) && ! isset($previousScan['finished']) ) {
+	logger("Fix Common Problems: The previous scan did not finish");
+}
 
 # download updated appfeed if necessary
 
@@ -248,5 +261,16 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 			}
 		}
 	}
+}
+
+# Last step: record that the scan finished, and which result it left.  A result that is not on disk as this scan found it leaves the scan unfinished
+
+$result = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
+if ( $result === (isset($allErrors) ? md5(jsonFileText($allErrors)) : "") ) {
+	$scanStatus['finished'] = time();
+	$scanStatus['result'] = $result;
+	writeJsonFile($fixPaths['scanStatus'],$scanStatus);
+} else {
+	logger("Fix Common Problems: The scan result could not be saved");
 }
 ?>
