@@ -2249,27 +2249,31 @@ function shutdownTimeoutFit() {
   # The stop scripts this models were checked from 6.12.0 on
   if ( version_compare($unRaidVersion,"6.12.0","<") ) { return; }
 
-  # A set value is used as it is, 0 included; only an unset or empty value gets the default (${X:-default})
-  $setOr = function($value,$default) {
-    $value = trim((string)$value);
-    return $value === "" ? $default : (int)$value;
-  };
   $incomplete = [];
 
-  # rc.local_shutdown: TIMEOUT=${shutdownTimeout:-90}, wraps the whole array stop; timeout 0 means no limit
+  # rc.local_shutdown: timeout ${shutdownTimeout:-90} around the whole array stop; 0 means no limit
   $unRaidVars = my_parse_ini_file($fixPaths['var.ini']);
-  $shutdown = $setOr($unRaidVars['shutdownTimeout'] ?? "",90);
+  $shutdown = trim((string)($unRaidVars['shutdownTimeout'] ?? ""));
+  if ( $shutdown === "" ) { $shutdown = "90"; }
+  if ( ! ctype_digit($shutdown) ) {
+    if ( preg_match("/^(\d+\.?\d*|\.\d+)[smhd]?$/",$shutdown) ) { return; }   # fractions and units are valid too, not judged here
+    addWarning("<b>Shutdown time-out</b> is not a valid number",
+      "The shutdown time-out is set to <b>".htmlspecialchars($shutdown)."</b>. Unraid cannot use that, so every shutdown is forced at once, which leads to an unclean shutdown and a parity check. Set a number of seconds here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
+    return;
+  }
+  $shutdown = (int)$shutdown;
   if ( $shutdown === 0 ) { return; }
-  $margin = 15;   # unmount, sync, daemons stopping
+  $margin = 15;   # unmount, sync, daemons stopping: part of the advice, never the reason for the warning
 
   # Containers: running now (paused included), or set to autostart
   $dockerSec = 0;
   $dockerText = "";
-  $unlimited = [];
-  if ( $dockerRunning ) {
-    # rc.docker stops the containers it manages (label net.unraid.docker.managed, all containers on 6.12);
-    # the Docker daemon stops the others when it exits, each with its own stop time-out, within 30 s
-    $newStop = version_compare($unRaidVersion,"7.0.0",">=");
+  $rcDocker = (string)@file_get_contents("/etc/rc.d/rc.docker");
+  if ( $dockerRunning && $rcDocker !== "" ) {
+    # What the installed script does: since 6.12.5 the Docker stop time-out overrides each container's own, and since 7.0
+    # it stops only the containers Unraid manages; the daemon stops the others when it exits, within 30 s
+    $override = strpos($rcDocker,'--time=${DOCKER_TIMEOUT') !== false;
+    $managedOnly = strpos($rcDocker,"net.unraid.docker.managed=") !== false;
     $managed = [];
     $others = [];
     $all = [];
@@ -2283,120 +2287,107 @@ function shutdownTimeoutFit() {
       # rc.docker lists containers with docker ps, which includes paused ones
       if ( $part[1] != "running" && $part[1] != "paused" ) { continue; }
       # rc.docker greps the labels for "net.unraid.docker.managed=", so an empty value counts as managed
-      if ( ! $newStop || strpos($part[2],"net.unraid.docker.managed=") !== false ) { $managed[$part[0]] = true; } else { $others[$part[0]] = true; }
+      if ( ! $managedOnly || strpos($part[2],"net.unraid.docker.managed=") !== false ) { $managed[$part[0]] = true; } else { $others[$part[0]] = true; }
     }
     foreach ( @file("/var/lib/docker/unraid-autostart",FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES) ?: [] as $line ) {
       $name = strtok(trim($line)," ");
       if ( $name !== false && isset($all[$name]) && ! isset($others[$name]) ) { $managed[$name] = true; }
     }
+    $stopTime = 10;
+    $unlimited = "";
+    if ( $override ) {
+      $dockerCfg = @my_parse_ini_file("/boot/config/docker.cfg");
+      $value = trim((string)($dockerCfg['DOCKER_TIMEOUT'] ?? ""));
+      if ( ctype_digit($value) ) {
+        $stopTime = (int)$value;
+      } elseif ( preg_match("/^-\d+$/",$value) ) {
+        $unlimited = "The Docker stop time-out is set to <b>$value</b>, which means no limit. Set a number of seconds on the Docker settings page: ".addLinkButton("Docker Settings","/Settings/DockerSettings");
+      } elseif ( $value !== "" ) {
+        $others += $managed;   # docker stop refuses the value, which leaves the containers to the daemon
+        $managed = [];
+      }
+    }
     # Longest own stop time-out of these containers, one docker inspect for all of them.
-    # Unset means Docker's default of 10 s; a negative value means docker stop waits without limit.
-    $ownStop = function($names) use (&$incomplete, &$unlimited) {
+    # Unset means Docker's default of 10 s; a negative value (-1 here) means no limit.
+    $ownStop = function($names) use (&$incomplete) {
       $longest = 0;
       $out = [];
       exec("timeout 20 docker inspect --format='{{.Name}}|{{.Config.StopTimeout}}' ".implode(" ",array_map("escapeshellarg",$names))." 2>/dev/null",$out,$rc);
-      if ( $rc == 124 || ! $out ) { $incomplete[] = "Docker"; }
+      if ( $rc == 124 || ! $out ) { $incomplete[] = "Docker"; return 10; }
       foreach ( $out as $line ) {
-        $part = explode("|",$line,2);
-        if ( count($part) < 2 ) { continue; }
-        $own = trim($part[1]);
+        $own = trim(explode("|",$line,2)[1] ?? "");
         if ( ! is_numeric($own) ) { $own = 10; }
-        if ( (int)$own < 0 ) { $unlimited[] = ltrim($part[0],"/"); continue; }
+        if ( (int)$own < 0 ) { return -1; }
         $longest = max($longest,(int)$own);
       }
-      return $out ? $longest : 10;
+      return $longest;
     };
     $parts = [];
-    $count = count($managed);
-    if ( $count ) {
-      if ( $newStop ) {
-        # rc.docker: docker stop --time=${DOCKER_TIMEOUT:-10}, which overrides each container's own time-out
-        $dockerCfg = @my_parse_ini_file("/boot/config/docker.cfg");
-        $stopTime = max(0,$setOr($dockerCfg['DOCKER_TIMEOUT'] ?? "",10));
-        $timeName = "Docker stop time-out";
-      } else {
-        # 6.12 rc.docker: plain docker stop, so each container's own stop time-out applies
+    if ( $managed ) {
+      if ( ! $override ) {
         $stopTime = $ownStop(array_keys($managed));
-        $timeName = "longest container stop time-out";
-      }
-      $rcDocker = @file_get_contents("/etc/rc.d/rc.docker");
-      if ( strpos($rcDocker,"docker_stop_one") !== false ) {
-        # One at a time within half of the shutdown time-out less two stop time-outs, then the rest together
-        $limit = intdiv($shutdown,2) - 2 * $stopTime;
-        if ( $limit <= 0 ) {
-          $sec = $stopTime * (int)ceil($count / 50);
-        } else {
-          $sec = ($count * $stopTime <= $limit) ? $count * $stopTime : $limit + 2 * $stopTime;
+        if ( $stopTime < 0 ) {
+          $unlimited = "At least one container has a negative stop time-out of its own (--stop-timeout in Extra Parameters), which means no limit. Set a number of seconds there instead.";
         }
-        $parts[] = "$count container".($count > 1 ? "s" : "")." stopped one at a time: at most $sec s with a $timeName of $stopTime s";
-      } else {
-        # docker stop handles up to 50 containers at once
-        $rounds = (int)ceil($count / 50);
-        $sec = $rounds * $stopTime;
-        $parts[] = "$count container".($count > 1 ? "s" : "")." stopped together: $timeName $stopTime s".($rounds > 1 ? " x $rounds rounds of 50" : "");
       }
-      $dockerSec += $sec;
+      if ( $unlimited ) {
+        addWarning("<b>Container stop time-out</b> is unlimited",
+          "When the array stops, Unraid waits for the containers to stop. If one of them does not stop on its own, the shutdown time-out ($shutdown s) runs out and the shutdown is forced, which leads to an unclean shutdown and a parity check. $unlimited");
+      } else {
+        # all of them are stopped together
+        $dockerSec += $stopTime;
+        $parts[] = count($managed)." container".(count($managed) > 1 ? "s" : "")." stopped together: $stopTime s";
+      }
     }
-    # 6.12: containers whose own stop time-out has no limit can hold the array stop until the shutdown is forced
-    if ( $unlimited ) {
-      addWarning("<b>Container stop time-out</b> is unlimited",
-        "When the array stops, Unraid waits for each container's own stop time-out. These containers have a negative stop time-out, which means no limit: <b>".htmlspecialchars(implode(", ",$unlimited))."</b>. ".
-        "If one of them does not stop on its own, the shutdown time-out ($shutdown s) runs out and the shutdown is forced, which leads to an unclean shutdown and a parity check. ".
-        "Remove --stop-timeout=-1 from the container's Extra Parameters, or set a number of seconds instead.");
-    }
-    $count = count($others);
-    if ( $count ) {
-      # rc.docker kills the daemon after 30 s, so a container without a limit is stopped by then too
-      $before = count($unlimited);
+    if ( $others ) {
       $sec = $ownStop(array_keys($others));
-      $sec = count($unlimited) > $before ? 30 : min(30,$sec);
-      $parts[] = "$count container".($count > 1 ? "s" : "")." not managed by Unraid, stopped when Docker exits: $sec s";
+      $sec = $sec < 0 ? 30 : min(30,$sec);
       $dockerSec += $sec;
+      $parts[] = count($others)." container".(count($others) > 1 ? "s" : "")." stopped when Docker exits: $sec s";
     }
     $dockerText = implode(" + ",$parts);
   }
 
-  # VMs: running now, paused, or set to autostart (stopped ones too)
+  # VMs: running now, paused, asleep, or set to autostart (stopped ones too)
   $vmSec = 0;
   $vmText = "";
   if ( is_file("/var/run/libvirt/libvirtd.pid") ) {
-    $vms = [];
-    foreach ( ["paused"=>"--state-paused","running"=>"--state-running","autostart"=>"--all --autostart"] as $state => $option ) {
+    $list = function($option) use (&$incomplete) {
       $out = [];
-      exec("timeout 10 virsh list $option --name 2>/dev/null",$out,$rc);
+      exec("timeout 10 virsh list $option 2>/dev/null",$out,$rc);
       if ( $rc ) { $incomplete[] = "libvirt"; }
-      foreach ( $out as $vm ) {
-        $vm = trim($vm);
-        if ( $vm !== "" && ! isset($vms[$vm]) ) { $vms[$vm] = $state; }
-      }
-    }
-    $count = count($vms);
-    if ( $count ) {
-      # rc.libvirt stop_running_machines: TIMEOUT=${TIMEOUT:-60} from domain.cfg. All VMs are handled
-      # together, but each stage that has VMs in it can wait up to TIMEOUT: resume paused VMs,
-      # hibernate (when VMs are set to hibernate), shut down the rest. Then they are forced off.
+      return array_filter(array_map("trim",$out),"strlen");
+    };
+    $asleep = preg_grep("/pmsuspended/",$list("--state-other")) ? $list("--state-other --name") : [];
+    $vms = array_diff(array_unique(array_merge($list("--state-running --name"),$list("--state-paused --name"),$list("--all --autostart --name"))),$asleep);
+    if ( $vms || $asleep ) {
+      # rc.libvirt stop_running_machines: all VMs are handled together, but each stage that has VMs in it can wait up to
+      # TIMEOUT: hibernate (when set), shut down, then the ones that are asleep. After that they are forced off.
       $domainCfg = @my_parse_ini_file("/boot/config/domain.cfg");
-      $vmTimeout = max(0,$setOr($domainCfg['TIMEOUT'] ?? "",60));
-      $stages = ["shut down"];
-      if ( in_array("paused",$vms) ) { array_unshift($stages,"resume paused"); }
-      if ( ($domainCfg['HOSTSHUTDOWN'] ?? "") == "hibernate" ) { array_splice($stages,count($stages)-1,0,["hibernate"]); }
+      $rcLibvirt = (string)@file_get_contents("/etc/rc.d/rc.libvirt");
+      # from 7.0 the default of 60 is set before domain.cfg is read, so an empty value there means no wait at all
+      $emptyIsZero = strrpos($rcLibvirt,"domain.cfg") > strpos($rcLibvirt,'TIMEOUT=${TIMEOUT:-60}');
+      $value = trim((string)($domainCfg['TIMEOUT'] ?? "60"));
+      $vmTimeout = ( $value === "" && ! $emptyIsZero ) ? 60 : max(0,(int)$value);
+      $stages = [];
+      if ( $vms && ($domainCfg['HOSTSHUTDOWN'] ?? "") == "hibernate" ) { $stages[] = "hibernate"; }
+      if ( $vms ) { $stages[] = "shut down"; }
+      if ( $asleep ) { $stages[] = "stop sleeping VMs"; }
       $vmSec = $vmTimeout * count($stages);
+      $count = count($vms) + count($asleep);
       $vmText = "$count VM".($count > 1 ? "s" : "").": VM shutdown time-out $vmTimeout s".(count($stages) > 1 ? " x ".count($stages)." stages (".implode(", ",$stages).")" : "");
     }
   }
 
-  if ( ! $dockerSec && ! $vmSec ) { return; }
-
-  $needed = $vmSec + $dockerSec + $margin;
+  $needed = $vmSec + $dockerSec;
   if ( $shutdown >= $needed ) { return; }
 
-  $recommended = (int)ceil($needed / 10) * 10;
-  $parts = array_filter([$vmText,$dockerText]);
+  $recommended = (int)ceil(($needed + $margin) / 10) * 10;
   addWarning("<b>Shutdown time-out</b> may be too short for the containers and VMs",
     "When the server shuts down, Unraid waits at most the shutdown time-out ($shutdown s) for the array to stop, then forces the shutdown, which leads to an unclean shutdown and a parity check. ".
-    "Stopping what runs now can take ".implode(" + ",$parts)." + $margin s for unmounting and sync = <b>$needed s</b>. ".
+    "Stopping the containers and VMs that are running or set to autostart can take ".implode(" + ",array_filter([$vmText,$dockerText]))." = <b>$needed s</b>. ".
     ($incomplete ? implode(" and ",array_unique($incomplete))." did not answer in time, so the real time can be longer. " : "").
-    "Set the shutdown time-out to at least $recommended s, or lower the time-outs above. Change it here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
+    "Set the shutdown time-out to at least $recommended s, which leaves $margin s for unmounting. Change it here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
 }
 
 function dockerUpdatePatch() {
