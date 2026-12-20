@@ -68,6 +68,7 @@ $checkList = "
 * Check for Moderated / Blacklisted docker applications
 * Check for docker applications whose template now has required settings with no default that are missing from the saved template
 * Check for plugins incompatible for your unRaid version
+* Check for an AMD processor reporting a hardware fault as the reason for the last reset
 * Check for cache only shares, but no cache drive
 * Check for user shares named the same as a disk share
 * Check for extra parameters set via Repository section instead of Extra Parameters Section (docker Apps)
