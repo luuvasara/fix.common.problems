@@ -1322,7 +1322,7 @@ function extraParamInRepository() {
   $dockerTemplates = new DockerTemplates();
   $info = $dockerTemplates->getAllInfo();
   foreach ($info as $container) {
-    if ( is_file($container['template']) ) {
+    if ( is_file($container['template'] ?? "") ) {
       $xmlTemplate = readXmlFile($container['template']);
 
       $repository = trim($xmlTemplate['Repository']);
@@ -2456,7 +2456,7 @@ function TSHostMode() {
   $dockerTemplates = new DockerTemplates();
   $info = $dockerTemplates->getAllInfo();
   foreach ($info as $container) {
-    if ( is_file($container['template']) ) {
+    if ( is_file($container['template'] ?? "") ) {
       $xmlTemplate = readXmlFile($container['template']);
 
       if ( $xmlTemplate['Network'] == "host"  &&  ($xmlTemplate['TailscaleEnabled'] ??false) == true) {
