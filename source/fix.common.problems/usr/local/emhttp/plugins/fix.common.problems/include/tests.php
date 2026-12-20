@@ -1804,8 +1804,11 @@ function checkDockerCompatible() {
     $index = searchArray($allApps,"Repository",$Repository[0]);
     # several templates can use one image: warn only when none of them fits this version of Unraid
     $candidates = ( $index === false ) ? templatesForImage($allApps,$image) : [$allApps[$index]];
+    # an official image (nginx, redis) belongs to no single app, so the limits of one app's template say nothing about it
+    $official = strpos(normalizeImage($image)['name'],"library/") === 0;
     $template = null;
     foreach ( $candidates as $candidate ) {
+      if ( $official ) { unset($candidate['MinVer'],$candidate['MaxVer']); }
       $candidate = array_merge($candidate,moderationForImage($moderation,$image,[$candidate['Repository'],$Repository[0]],"",true));
       if ( versionCheck($candidate) ) { continue 2; }
       $template = $template ?? $candidate;
