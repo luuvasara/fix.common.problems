@@ -75,6 +75,7 @@ $checkList = "
 * Check for exhaustion of inotify watches
 * Check for SSD cache drive formatted as reiserFS (format does not support trim)
 * Check for SSD cache drive, but Dynamix SSD Trim not installed
+* Check for shares set to Copy-on-Write whose btrfs folder has the NOCOW attribute
 * Check for Marvel Based controller
 * Check for Directory Bread's (ie: flash drive disconnected)
 * Check for minimum 2G memory installed
@@ -107,7 +108,6 @@ $checkList = "
 * Check for files stored within a cache pool that isn't allowed within a share's settings
 * Check for flash drive corruption
 * Check for Date and Time on server being incorrect by significant amount
-* Check for shares set to Copy-on-Write whose btrfs folder has the NOCOW attribute
 </strong>
 ";
 echo Markdown($checkList);

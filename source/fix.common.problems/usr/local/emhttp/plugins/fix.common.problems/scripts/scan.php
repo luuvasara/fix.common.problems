@@ -169,6 +169,7 @@ if ( $troubleshooting ?? false) {
 	"unknownPluginInstalled",
 	"testDockerOptsIp",
 	"wrongCachePoolFiles",
+	"nocowMismatch",
 	"corruptFlash",
 	"dockerUpdatePatch",
 	"macvlan",
@@ -179,8 +180,7 @@ if ( $troubleshooting ?? false) {
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
-	"TSHostMode",
-	"nocowMismatch"
+	"TSHostMode"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);
