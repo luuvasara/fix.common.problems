@@ -122,6 +122,7 @@ if ( $troubleshooting ?? false) {
 	"shareIncludeExcludeSet",
 	"shareIncludeExcludeSameDisk",
 	"UDmountedSlaveMode",
+	"shutdownTimeoutFit",
 	"checkNotifications",
 	"blacklistedPluginsInstalled",
 	"illegalShareName",
