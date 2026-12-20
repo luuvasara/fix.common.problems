@@ -714,8 +714,8 @@ function write(...$messages){
 #                                                                                                   #
 # Can an image still be pulled? Asked anonymously, the way `docker pull` asks a registry.           #
 #   ok           the registry serves it (HTTP 200)                                                  #
-#   unavailable  the registry itself says so: no such tag (404 MANIFEST_UNKNOWN / NAME_UNKNOWN), or    #
-#                DENIED / UNAUTHORIZED from one of the big public registries while no login for it is   #
+#   unavailable  one of the big public registries itself says so, with no such tag (404                #
+#                MANIFEST_UNKNOWN / NAME_UNKNOWN) or DENIED / UNAUTHORIZED, while no login for it is    #
 #                stored in /root/.docker/config.json.                                                   #
 #                A registry answers a removed image and a private one the same way.                 #
 #   unknown      no answer, a timeout, 429, a server error, a redirect, a host that is not public,   #
@@ -839,9 +839,10 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
   [$host,$api,$path,$tag] = $ref;
   $login = in_array("*",$logins) || in_array($host,$logins);
   # A refusal has to come from the registry (a web filter answers 403 too), and from a public one: another registry that
-  # wants a login can simply be a private one.
+  # wants a login can simply be a private one, and can answer 404 for what it does not show.
   $refused = function($code,$body) use ($host,$login) {
     if ( $login || ! in_array($host,["docker.io","ghcr.io","lscr.io","quay.io"]) ) return false;
+    if ( $code == 404 ) return (bool)preg_match('/"code"\s*:\s*"(MANIFEST_UNKNOWN|NAME_UNKNOWN)"/',$body);
     return ($code == 401 || $code == 403) && preg_match('/"code"\s*:\s*"(DENIED|UNAUTHORIZED)"/',$body);
   };
   $accept = "Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json";
@@ -862,7 +863,6 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
     [$code,$head,$body] = $get($url,[$accept,"Authorization: Bearer $token"]);
   }
   if ( $code == 200 ) return "ok";
-  if ( $code == 404 && preg_match('/"code"\s*:\s*"(MANIFEST_UNKNOWN|NAME_UNKNOWN)"/',$body) ) return "unavailable";
   return $refused($code,$body) ? "unavailable" : "unknown";
 }
 
@@ -870,7 +870,7 @@ function fcpImageState($image,$logins,$get="fcpRegistryGet") {
 # $get and $now exist for the tests.
 function fcpImageStates($images,$cacheFile,$get="fcpRegistryGet",$now=null) {
   $now = $now ?? time();
-  $store = array_filter(readJsonFile($cacheFile),function($at) use ($now) { return is_int($at) && $at <= $now && $now - $at < 21600; });
+  $store = array_filter((array)readJsonFile($cacheFile),function($at) use ($now) { return is_int($at) && $at <= $now && $now - $at < 21600; });
   $out = [];
   $logins = fcpRegistryLogins();
   foreach ( array_unique($images) as $image ) {
