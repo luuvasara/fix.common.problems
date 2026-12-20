@@ -772,6 +772,9 @@ function blacklistedPluginsInstalled() {
 
   $caModeration = readJsonFile($fixPaths['moderation']);
   $templates = readJsonFile($fixPaths['templates']);
+  if ( ! $caModeration ) {
+    addOther("Could not check for <b>blacklisted</b> plugins","The download of the blacklist failed");
+  }
   if ( $caModeration || $templates ) {
     $pluginList = array_diff(scandir("/var/log/plugins"),array(".",".."));
     foreach ($pluginList as $plugin) {
@@ -789,7 +792,7 @@ function blacklistedPluginsInstalled() {
       }
       if ( isset($caModeration[$pluginURL]['Blacklist']) || isset($caModeration[$pluginURL]['Deprecated']) ) continue;
       # Flags set in the plugin's own template reach the application feed but not Moderation.json
-      $status = caFeedStatus($templates,[$installedURL,$pluginURL]);
+      $status = caFeedStatus($templates,$pluginURL) ?? caFeedStatus($templates,$installedURL);
       if ( ! $status ) continue;
       $name = $status['Name'] ? "<b>{$status['Name']}</b>" : "This plugin";
       $reason = ($status['Reason'] && $status['Reason'] != "Deprecated application") ? "  Reason given: <em>".$status['Reason']."</em>" : "";
@@ -800,8 +803,6 @@ function blacklistedPluginsInstalled() {
         addWarning("Deprecated plugin <b>$plugin</b>","$name is marked deprecated in Community Applications, by its author or by the moderators.$reason  It should still work for now, but Community Applications no longer offers it for new installs and it may stop working after a future Unraid update.  Check its support thread$more for a replacement or a maintained fork, then remove it here:".addLinkButton("Plugins","/Plugins"),$status['Support']);
       }
     }
-  } else {
-    addOther("Could not check for <b>blacklisted</b> plugins","The download of the blacklist failed");
   }
 }
 
@@ -1156,8 +1157,8 @@ function checkForModeration() {
   if ( ! $dockerRunning ) { return; }
 
   $moderation = readJsonFile($fixPaths['moderation']);
+  if ( ! $moderation ) { return; }
   $templates = readJsonFile($fixPaths['templates']);
-  if ( ! $moderation && ! $templates ) { return; }
 
   $dockerClient = new DockerClient();
   $info = $dockerClient->getDockerContainers();
@@ -1169,7 +1170,7 @@ function checkForModeration() {
     $comments = moderationForImage($moderation,$image,[$image,$Repository],"ModeratorComment");
     if ( empty($comments) ) {
       # Flags set in the app's own template (or by CA itself) reach the application feed but not Moderation.json
-      $status = caFeedStatus($templates,[$image],false);
+      $status = caFeedStatus($templates,$image,false);
       if ( $status && ($status['Blacklist'] || $status['Deprecated']) ) {
         $reason = ($status['Reason'] && $status['Reason'] != "Deprecated application") ? "  Reason given: <em>".$status['Reason']."</em>" : "";
         $what = $status['Blacklist'] ? "blacklisted" : "deprecated";

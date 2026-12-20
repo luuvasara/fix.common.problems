@@ -553,67 +553,74 @@ function resolveCAProxyURL($url) {
   return $url;
 }
 
-#####################################################################
-# Deprecated / blacklisted state of an app in the application feed. #
-# The feed carries the flags that a template's own author sets       #
-# (<Deprecated>, <Blacklist>, <DeprecatedMaxVer>) as well as the     #
-# moderators' ones; Moderation.json only has the latter.  Same rules #
-# as Community Applications: the top level "deprecated" and          #
-# "blacklisted" maps (PluginURL or Repository => reason) and the     #
-# applist entry's own flags, compared without regard to case.       #
-# $keys: PluginURL(s) of a plugin, or the image of a container       #
-# (compared with sameImage).  Several apps can share one image; a    #
-# container is only flagged when all of them are.  Returns          #
-# ["Name","Support","Deprecated","Blacklist",    #
-# "Reason"] or null when the feed has no such app.                   #
-#####################################################################
-function caFeedStatus($templates,$keys,$plugin=true) {
+##########################################################################
+# Deprecated / blacklisted state of an app in the application feed.      #
+# The feed carries the flags that a template's own author sets           #
+# (<Deprecated>, <Blacklist>, <DeprecatedMaxVer>) as well as the         #
+# moderators' ones; Moderation.json only has the latter.                 #
+# $key: the PluginURL of a plugin, or the image of a container (compared #
+# with sameImage).  Several apps can have the same one: it only counts   #
+# as deprecated or blacklisted when all of them are.  The top level      #
+# "deprecated" and "blacklisted" maps (PluginURL or Repository =>        #
+# reason) are used for what is not in the applist.                       #
+# Returns ["Name","Support","Deprecated","Blacklist","Reason"], or null  #
+# when the feed does not have it.                                        #
+##########################################################################
+function caFeedStatus($templates,$key,$plugin=true) {
   global $unRaidVersion;
 
-  if ( ! is_array($templates['applist'] ?? null) ) return null;
-  $keys = array_values(array_filter(array_unique(array_map(function($key) use ($plugin) { return $plugin ? strtolower(trim($key)) : trim($key); },$keys))));
-  if ( ! $keys ) return null;
+  $key = trim((string)$key);
+  if ( $key === "" || ! is_array($templates['applist'] ?? null) ) return null;
 
-  $matches = function($key) use ($keys,$plugin) {
-    $key = trim((string)$key);
-    return $plugin ? in_array(strtolower($key),$keys) : sameImage($keys[0],$key);
+  # an image pinned by digest has no known tag: then every tag of it counts
+  $image = $plugin ? null : normalizeImage($key);
+  $matches = function($other,$exact=true) use ($key,$plugin,$image) {
+    $other = trim((string)$other);
+    if ( $plugin ) return $exact ? $other === $key : strcasecmp($other,$key) == 0;
+    return $image['tag'] === "" ? normalizeImage($other)['name'] === $image['name'] : sameImage($key,$other);
   };
-  $tooNew = function($app) use ($unRaidVersion) {
-    $maxVer = $app['DeprecatedMaxVer'] ?? "";
-    return is_string($maxVer) && $maxVer && $unRaidVersion && version_compare($unRaidVersion,$maxVer,">");
-  };
-  $found = null;
+  $isSet = function($app,$flag) { return filter_var($app[$flag] ?? false,FILTER_VALIDATE_BOOLEAN); };
+
+  $apps = $similar = [];
   foreach ($templates['applist'] as $app) {
-    if ( $plugin != isset($app['Plugin']) ) continue;
-    $key = $plugin ? ($app['PluginURL'] ?? "") : ($app['Repository'] ?? "");
-    if ( is_array($key) ) $key = $key[1] ?? "";      # PluginURL can be an array (see unknownPluginInstalled)
-    if ( ! is_string($key) || ! $matches($key) ) continue;
-    $found = $found ?? $app;
-    $flagged = filter_var($app['Deprecated'] ?? false,FILTER_VALIDATE_BOOLEAN) || filter_var($app['Blacklist'] ?? false,FILTER_VALIDATE_BOOLEAN) || $tooNew($app);
-    if ( $flagged && $plugin ) {
-      $found = $app;
-      break;
-    }
-    if ( ! $flagged && ! $plugin ) return null;
+    if ( ! is_array($app) || $plugin != isset($app['Plugin']) ) continue;
+    $other = $plugin ? ($app['PluginURL'] ?? "") : ($app['Repository'] ?? "");
+    if ( is_array($other) ) $other = $other[1] ?? "";      # PluginURL can be an array (see unknownPluginInstalled)
+    if ( ! is_string($other) ) continue;
+    if ( $matches($other) ) $apps[] = $app;
+    elseif ( $plugin && $matches($other,false) ) $similar[] = $app;
   }
+  $apps = $apps ?: $similar;      # an address that only differs in upper and lower case
+
   $reason = "";
-  $deprecated = $blacklist = false;
-  foreach (["deprecated","blacklisted"] as $map) {
-    foreach ( ($templates[$map] ?? []) as $key => $why ) {
-      if ( $matches($key) ) {
-        if ( $map == "deprecated" ) $deprecated = true; else $blacklist = true;
+  $inMap = ["deprecated"=>false,"blacklisted"=>false];
+  foreach ($inMap as $map => $x) {
+    if ( ! is_array($templates[$map] ?? null) ) continue;
+    foreach ($templates[$map] as $other => $why) {
+      if ( $matches($other) ) {
+        $inMap[$map] = true;
         $reason = is_string($why) ? $why : $reason;
       }
     }
   }
-  if ( ! $found && ! $deprecated && ! $blacklist ) return null;
-
-  $found = $found ?? [];
-  $deprecated = $deprecated || filter_var($found['Deprecated'] ?? false,FILTER_VALIDATE_BOOLEAN);
-  $blacklist  = $blacklist  || filter_var($found['Blacklist'] ?? false,FILTER_VALIDATE_BOOLEAN);
-  if ( $tooNew($found) ) {
-    $deprecated = true;
+  if ( $apps ) {
+    $blacklist = $flagged = true;
+    foreach ($apps as $app) {
+      $maxVer = $app['DeprecatedMaxVer'] ?? "";
+      $tooNew = is_string($maxVer) && $maxVer && $unRaidVersion && version_compare($unRaidVersion,$maxVer,">");
+      if ( ! $isSet($app,'Blacklist') ) {
+        $blacklist = false;
+        if ( ! $isSet($app,'Deprecated') && ! $tooNew ) $flagged = false;
+      }
+    }
+    $deprecated = $flagged && ! $blacklist;
+  } else {
+    if ( ! $inMap['deprecated'] && ! $inMap['blacklisted'] ) return null;
+    $blacklist = $inMap['blacklisted'];
+    $deprecated = ! $blacklist;
   }
+
+  $found = $apps[0] ?? [];
   if ( is_string($found['ModeratorComment'] ?? null) && $found['ModeratorComment'] ) $reason = $found['ModeratorComment'];
 
   # Feed text comes from template authors: return it as inert text, and the Support link only as http(s)
