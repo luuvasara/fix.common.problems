@@ -144,6 +144,7 @@ if ( $troubleshooting ?? false) {
 	"lessThan2G",
 	"checkDockerCompatible",
 	"CPUoverheat",
+	"atomC2000AVR54",
 	"statsButNoPreclear",
 	"moverLogging",
 	"phpWarnings",
@@ -179,8 +180,7 @@ if ( $troubleshooting ?? false) {
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
-	"TSHostMode",
-	"atomC2000AVR54"
+	"TSHostMode"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);
