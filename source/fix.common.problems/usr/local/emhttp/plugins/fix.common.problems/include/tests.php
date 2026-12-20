@@ -1836,7 +1836,9 @@ function flashSyslog() {
 # the flash inside the measured window. A window over the rate with fewer than $minWrites writes gives no verdict yet:
 # one settings Apply, share Apply or Docker template save is about 10 writes, so nine of them in an hour read as more
 # than 2,000 a day. The older sample is kept instead, and a steady writer passes $minWrites within a few scans. Once
-# a window has warned, the following windows are judged by the rate alone, so a known writer shows in every scan.
+# a window has warned, the following windows are judged by the rate alone, so a known writer shows in every scan,
+# and a scan inside the minimum window repeats that warning. A sample or a file time from the future (clock set back,
+# wrong date on a file) is not used.
 function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   global $fixPaths;
 
@@ -1861,12 +1863,15 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
 
   $stateFile = $fixPaths['tempFiles']."/flashWriteRate.json";
   $previous = @json_decode(@file_get_contents($stateFile),true);
-  $usable = is_array($previous) && ($previous['boot'] ?? "") === $sample['boot'] && ($previous['disk'] ?? "") === $disk && isset($previous['time'],$previous['sectors']) && ($previous['writes'] ?? PHP_INT_MAX) <= $sample['writes'];
+  $usable = is_array($previous) && ($previous['boot'] ?? "") === $sample['boot'] && ($previous['disk'] ?? "") === $disk && isset($previous['time'],$previous['sectors']) && $previous['time'] <= $now && ($previous['writes'] ?? PHP_INT_MAX) <= $sample['writes'];
   if ( ! $usable ) {
     @file_put_contents($stateFile,json_encode($sample));   # first scan of this boot: the next scan measures from here
     return;
   }
-  if ( $now - $previous['time'] < $minWindow ) return;   # keep the older sample so the next scan measures a longer window
+  if ( $now - $previous['time'] < $minWindow ) {   # keep the older sample so the next scan measures a longer window
+    if ( is_array($previous['warned'] ?? null) ) addWarning($previous['warned'][0],$previous['warned'][1]);   # and repeat its verdict until the next one
+    return;
+  }
   $from = $previous;
   $seconds = max(1,$now - $from['time']);
   $writes = $sample['writes'] - $from['writes'];
@@ -1883,7 +1888,7 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("/boot",FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
     foreach ($it as $path => $info) {
       if ( ++$seen > 50000 ) break;
-      if ( $info->isLink() || $info->getMTime() < $from['time'] ) continue;
+      if ( $info->isLink() || $info->getMTime() < $from['time'] || $info->getMTime() > $now ) continue;
       $rel = substr($path,strlen("/boot/"));
       if ( preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel) ) { $burst = true; continue; }
       $key = preg_match("#^config/plugins/[^/]+#",$rel,$m) ? $m[0] : ($info->isDir() ? $rel : (dirname($rel) == "." ? "/" : dirname($rel)));
@@ -1909,15 +1914,15 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   $first = $top ? $safe(key($top)) : "unknown folder";
   $since = "since the previous scan at ".date("Y-m-d H:i",$from['time']);
   $mb = round(($sample['sectors'] - $from['sectors']) * 512 / 1048576 * 86400 / $seconds,1);
-  @file_put_contents($stateFile,json_encode($sample + ["warned"=>true]));
-
-  addWarning("<b>Boot flash</b> written often (most recent: $first)",
+  $title = "<b>Boot flash</b> written often (most recent: $first)";
+  $text =
     "The USB boot flash received ".number_format($writes)." writes $since, about ".number_format($perDay)." a day ($mb MB a day). ".
     "Flash drives wear with every write, and Unraid's own Syslog Server help asks to use the flash mirror with care \"to avoid unnecessary wear and tear of the USB device\". ".
     "Changed on the flash in that time: ".($named ? implode(", ",$named) : "no file times changed (the writes may come from a file that is created and deleted)").". ".
     "A folder under config/plugins belongs to the plugin of that name: look in its settings for a place to keep its data or logs on a pool instead, or ask its author. ".
-    "If the writes were one-off (a flash backup restore, a large copy to the flash), ignore this warning."
-  );
+    "If the writes were one-off (a flash backup restore, a large copy to the flash), ignore this warning.";
+  @file_put_contents($stateFile,json_encode($sample + ["warned"=>[$title,$text]]));
+  addWarning($title,$text);
 }
 
 function unassignedDevicesPlus() {
