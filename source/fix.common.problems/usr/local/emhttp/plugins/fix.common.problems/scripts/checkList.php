@@ -94,6 +94,7 @@ $checkList = "
 * Check for docker applications using the network of a container that no longer exists
 * Check for write cache disabled on drives
 * Check for syslog being mirrored to flash drive
+* Check for scrub and balance schedules of a pool or disk that was removed or formatted to another file system
 * Check for UD installed but not UD+
 * Check for unRaid being mitigated against sysdream
 * Check for CA Notifications being enabled
