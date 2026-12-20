@@ -45,16 +45,26 @@ if ( ! function_exists("my_parse_ini_string") ) {
 }
 
 ###########################################################################
-# Is this description on the ignore list?  The Ignore button stores the   #
-# text as the browser shows it, so &amp; or &#39; in a name is kept there #
-# as & or '                                                               #
+# The key of a description on the ignore list: its text as the browser    #
+# shows it, without tags and with &amp; or &#39; as & or '                #
 ###########################################################################
+
+function ignoreKey($description) {
+  return html_entity_decode(strip_tags($description),ENT_QUOTES|ENT_HTML5,"UTF-8");
+}
 
 function isIgnored($description) {
   global $ignoreList;
 
-  $text = strip_tags($description);
-  return isset($ignoreList[$text]) || isset($ignoreList[html_entity_decode($text,ENT_QUOTES,"UTF-8")]);
+  return isset($ignoreList[ignoreKey($description)]);
+}
+
+###########################################################################
+# Text as a JavaScript string, safe inside an HTML attribute (onclick)    #
+###########################################################################
+
+function jsArg($text) {
+  return htmlspecialchars(json_encode((string)$text,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE),ENT_QUOTES);
 }
 
 #############################
@@ -273,7 +283,7 @@ function logger($string,$ignored = false) {
     $string .= " ** Ignored";
   }
   $string = htmlspecialchars_decode($string, ENT_QUOTES); 
-  shell_exec('logger "'.$string.'"');
+  shell_exec('logger -- '.escapeshellarg($string));
 }
 
 ###########################################
@@ -283,7 +293,7 @@ function logger($string,$ignored = false) {
 ###########################################
 
 function notify($event,$subject,$description,$message,$type="normal") {
-  $command = '/usr/local/emhttp/plugins/dynamix/scripts/notify -e "'.$event.'" -s "'.$subject.'" -d "'.$description.'" -m "'.$message.'" -i "'.$type.'" -l "/Settings/FixProblems"';
+  $command = '/usr/local/emhttp/plugins/dynamix/scripts/notify -e '.escapeshellarg($event).' -s '.escapeshellarg($subject).' -d '.escapeshellarg($description).' -m '.escapeshellarg($message).' -i '.escapeshellarg($type).' -l "/Settings/FixProblems"';
   shell_exec($command);
 }
 
