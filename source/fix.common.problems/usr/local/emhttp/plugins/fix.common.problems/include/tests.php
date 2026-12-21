@@ -2206,7 +2206,13 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   } catch (Exception $e) {
     logger("Fix Common Problems: flashWriteRate could not list all of /boot");
   }
-  if ( $burst ) return;
+  if ( $burst ) {   # an update says nothing about a writer that was already reported: keep that warning until a window without an update decides
+    if ( is_array($previous['warned'] ?? null) ) {
+      @file_put_contents($stateFile,json_encode($sample + ["warned"=>$previous['warned']]));
+      addWarning($previous['warned'][0],$previous['warned'][1]);
+    }
+    return;
+  }
   uasort($groups,function($a,$b) { return $b['newest'] <=> $a['newest'] ?: $b['count'] <=> $a['count']; });
   $top = array_slice($groups,0,3,true);
   # Folder and file names are shown in a reduced character set (anything else becomes "?").
