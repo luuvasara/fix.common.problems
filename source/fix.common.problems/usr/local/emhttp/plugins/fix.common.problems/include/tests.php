@@ -2189,19 +2189,27 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
   $burst = false;
   $seen = 0;
   try {
-    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("/boot",FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST);
+    $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("/boot",FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST,RecursiveIteratorIterator::CATCH_GET_CHILD);
     foreach ($it as $path => $info) {
-      if ( ++$seen > 50000 ) break;
-      if ( $info->isLink() || $info->getMTime() < $from['time'] || $info->getMTime() > $now ) continue;
       $rel = substr($path,strlen("/boot/"));
-      if ( preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+\.plg|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel) ) { $burst = true; continue; }
-      $key = preg_match("#^config/plugins/[^/]+#",$rel,$m) ? $m[0] : ($info->isDir() ? $rel : (dirname($rel) == "." ? "/" : dirname($rel)));
+      $update = preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+\.plg|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel);
+      if ( ++$seen > 50000 && ! $update ) continue;   # the folder names come from the first 50,000 entries; after that only a possible update file is still looked at
+      try {   # an entry can be gone by the time it is looked at (an update replaces files while the scan runs): skip it and go on
+        if ( $info->isLink() ) continue;
+        $mtime = $info->getMTime();
+        $isDir = $info->isDir();
+      } catch (Exception $e) {
+        continue;
+      }
+      if ( $mtime < $from['time'] || $mtime > $now ) continue;
+      if ( $update ) { $burst = true; break; }
+      $key = preg_match("#^config/plugins/[^/]+#",$rel,$m) ? $m[0] : ($isDir ? $rel : (dirname($rel) == "." ? "/" : dirname($rel)));
       $groups[$key]['count'] = ($groups[$key]['count'] ?? 0) + 1;
-      if ( ! $info->isDir() && $info->getMTime() >= ($groups[$key]['fileTime'] ?? 0) ) {
-        $groups[$key]['fileTime'] = $info->getMTime();
+      if ( ! $isDir && $mtime >= ($groups[$key]['fileTime'] ?? 0) ) {
+        $groups[$key]['fileTime'] = $mtime;
         $groups[$key]['file'] = basename($rel);
       }
-      $groups[$key]['newest'] = max($groups[$key]['newest'] ?? 0,$info->getMTime());
+      $groups[$key]['newest'] = max($groups[$key]['newest'] ?? 0,$mtime);
     }
   } catch (Exception $e) {
     logger("Fix Common Problems: flashWriteRate could not list all of /boot");
