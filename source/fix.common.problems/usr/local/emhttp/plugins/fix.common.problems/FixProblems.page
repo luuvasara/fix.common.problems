@@ -62,10 +62,15 @@ function myCloseAlert() {
   swal.close();
 }
 
+// the text goes into html pop-ups
+function escapeText(text) {
+  return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
 function ignoreError(error,type,button) {
   swal({
     title: "Ignore "+type+"?",
-    text: "Are you sure you want to ignore this "+type+":<br><font color='red'><b>"+error+"</b></font><br>As a <em>general rule</em> this is not recommended unless you are absolutely sure about this",
+    text: "Are you sure you want to ignore this "+type+":<br><font color='red'><b>"+escapeText(error)+"</b></font><br>As a <em>general rule</em> this is not recommended unless you are absolutely sure about this",
     showConfirmButton: true,
     showCancelButton: true,
     closeOnConfirm: false,
@@ -76,7 +81,7 @@ function ignoreError(error,type,button) {
     $.post(caURL,{action:"ignoreError",error:error});
       swal({
         title: "Ignored!",
-        text: "On future scans, <font color='green'><b>"+error+"</b></font> will not generate a "+type+".  This will still however be logged in the syslog.",
+        text: "On future scans, <font color='green'><b>"+escapeText(error)+"</b></font> will not generate a "+type+".  This will still however be logged in the syslog.",
         showConfirmButton: true,
         showCancelButton: false,
         closeOnConfirm: true,
@@ -91,7 +96,7 @@ function ignoreError(error,type,button) {
 function readdError(error,button) {
   swal({
     title: "Readd This Error?",
-    text: "Are you sure you want to begin scanning for this error again:<br><font color='red'><b>"+error+"</b></font>",
+    text: "Are you sure you want to begin scanning for this error again:<br><font color='red'><b>"+escapeText(error)+"</b></font>",
     showConfirmButton: true,
     showCancelButton: true,
     closeOnConfirm: false,
@@ -102,7 +107,7 @@ function readdError(error,button) {
     $.post(caURL,{action:"readdError",error:error});
       swal({
         title: "Added!",
-        text: "On future scans, <font color='red'><b>"+error+"</b></font> will generate either a warning or an error",
+        text: "On future scans, <font color='red'><b>"+escapeText(error)+"</b></font> will generate either a warning or an error",
         showConfirmButton: true,
         showCancelButton: false,
         closeOnConfirm: true,
@@ -184,27 +189,29 @@ function checkList() {
 }
 
 var fixScan = new NchanSubscriber('/sub/fixscan');
-var fixScanCount = 0;
+var fixScanId = null;
+
+// the answer to a scan comes twice: in the channel and as the response to the request.  The first one is shown
+function scanAnswer(results) {
+	if ( ! results || ! results.errors || fixScanId === null || results.id !== fixScanId ) return;
+	fixScanId = null;
+	fixScan.stop();
+	myCloseAlert();
+	$("#settings").html(results.errors);
+	$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
+		if (timestamp) {
+			timestamp = timestamp.replace("*","");
+			$("#timestamp").html(timestamp);
+		}
+	});
+}
+
 fixScan.on('message',function(data) {
 	if (data) {
 	console.log(data);
 		var results = JSON.parse(data)
-		if ( results.errors ) {
-			if ( fixScanCount == 1 ) {
-				myCloseAlert();
-				$("#settings").html(results.errors);
-				$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
-					if (timestamp) {
-						timestamp = timestamp.replace("*","");
-						$("#timestamp").html(timestamp);
-					}
-				});
-				fixScan.stop();
-				fixScanCount = 0;
-			}
-		}
+		scanAnswer(results);
 		if ( results.test ) {
-			fixScanCount = 1;
 			$("#currentTest").html(results.test);
 		}
 	}
@@ -273,7 +280,14 @@ function checkExtended() {
 function rescan() {
   $("#extendedStatus").html("Scanning...");
   myAlert("Scanning","Now Scanning your system for common problems.  This may take a minute.<br><br><span id='currentTest'></span>","","",false,false,false,"warning");
-  $.post(caURL,{action:'scan'});
+  fixScanId = Date.now();
+  var id = fixScanId;
+  $.post(caURL,{action:'scan',id:id},scanAnswer,"json").fail(function() {
+    // the scan itself may still be running, so its answer in the channel is still shown when it comes
+    if ( fixScanId !== id ) return;
+    myCloseAlert();
+    $("#settings").html("<table class='tablesorter'><thead><th>No Answer</th></thead><tr><td><b>The server did not answer the scan request.</b>  Press Rescan to try again.</td></tr></table>");
+  });
 	fixScan.start();
 }
 function acknowledgeUncleanReboot(button)

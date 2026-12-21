@@ -492,6 +492,64 @@ function dockerUpToDate() {
   }
 }
 
+##################################################################################
+# Check for docker applications whose image can no longer be pulled from its    #
+# registry (removed or made private). Unraid's own update check only shows      #
+# "not available" for these, the same as for a network problem.                #
+##################################################################################
+
+function dockerImageUnavailable() {
+  global $fixPaths, $dockerRunning;
+
+  if ( ! $dockerRunning ) return;
+
+  $DockerClient = new DockerClient();
+  $info = $DockerClient->getDockerContainers();
+  $updateStatus = readJsonFile($fixPaths['dockerUpdateStatus']);
+
+  # only what Unraid's update check could not answer: status undef, or no remote digest.  Without a local digest the image was
+  # never pulled (built on this server), and an image pinned by digest is not updated anyway
+  $ask = [];
+  foreach ($info as $docker) {
+    $status = $updateStatus[$docker['Image']] ?? null;
+    if ( ! is_array($status) || empty($status['local']) || strpos($docker['Image'],"@") !== false ) continue;
+    if ( ($status['status'] ?? "") == "undef" || ($status['remote'] ?? null) === null ) $ask[$docker['Name']] = $docker['Image'];
+  }
+  if ( ! $ask ) return;
+
+  # The template address tells an app from Apps: an image built on this server can have a local digest too, and has none
+  $templateURLs = [];
+  foreach ($ask as $name => $image) {
+    $userTemplate = "{$fixPaths['dockerTemplates']}/my-$name.xml";
+    $xml = is_file($userTemplate) ? @simplexml_load_file($userTemplate) : false;
+    $url = $xml ? trim((string)$xml->TemplateURL) : "";
+    if ( $url && strtolower($url) != "false" ) $templateURLs[$name] = $url;
+  }
+  $ask = array_intersect_key($ask,$templateURLs);
+  if ( ! $ask ) return;
+
+  $cacheFile = $fixPaths['tempFiles']."/registry-state.json";
+  $get = fcpRegistryLimit("fcpRegistryGet",15);
+  $states = fcpImageStates(array_values($ask),$cacheFile,$get);
+  if ( ! in_array("unavailable",$states) ) return;
+  $templates = readJsonFile($fixPaths['templates']);
+  $allApps = is_array($templates['applist'] ?? null) ? $templates['applist'] : [];
+
+  foreach ($ask as $name => $image) {
+    if ( ($states[$image] ?? "") != "unavailable" ) continue;
+    $registry = fcpImageRef($image)[0];
+    $newImage = fcpMovedImage($allApps,$templateURLs[$name],$image);
+    if ( $newImage && fcpImageStates([$newImage],$cacheFile,$get)[$newImage] != "ok" ) $newImage = "";
+
+    $action = "Docker Application <b>$name</b>: its image <b>".htmlspecialchars($image)."</b> can't be pulled from $registry any more. The registry refuses it, as it does for an image that was removed or made private, so Unraid can't update it and a reinstall would fail. ";
+    if ( $newImage )
+      $action .= "Community Applications lists this app with the image <b>".htmlspecialchars($newImage)."</b>, which can be pulled: Docker tab, Edit, set Repository to it, then Apply. Check the app's support thread first if you are not sure. ".addLinkButton("Docker","/Docker");
+    else
+      $action .= "Check the app's support thread or project page for where the image is published now, then change Repository on the Docker tab (Edit, Apply). ".addLinkButton("Docker","/Docker");
+    addWarning("Docker Application <b>$name</b>: image can't be pulled any more",$action);
+  }
+}
+
 ######################################################################
 # Check for docker application's config folders pointed at /mnt/user #
 ######################################################################
@@ -771,23 +829,38 @@ function blacklistedPluginsInstalled() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
   $caModeration = readJsonFile($fixPaths['moderation']);
-  if ( $caModeration ) {
+  $templates = readJsonFile($fixPaths['templates']);
+  if ( ! $caModeration ) {
+    addOther("Could not check for <b>blacklisted</b> plugins","The download of the blacklist failed");
+  }
+  if ( $caModeration || $templates ) {
     $pluginList = array_diff(scandir("/var/log/plugins"),array(".",".."));
     foreach ($pluginList as $plugin) {
       if ( ! is_file("/var/log/plugins/$plugin") ) {
         continue;
       }
       $pluginPath = escapeshellarg("/var/log/plugins/$plugin");
-      $pluginURL = getRedirectedURL(resolveCAProxyURL(exec("/usr/local/emhttp/plugins/dynamix.plugin.manager/scripts/plugin pluginURL $pluginPath")));
+      $installedURL = resolveCAProxyURL(exec("/usr/local/emhttp/plugins/dynamix.plugin.manager/scripts/plugin pluginURL $pluginPath"));
+      $pluginURL = getRedirectedURL($installedURL);
       if ( isset($caModeration[$pluginURL]['Blacklist']) ) {
         addError("Blacklisted plugin <b>$plugin</b>","This plugin has been blacklisted and should no longer be used due to the following reason(s): <em><b>".$caModeration[$pluginURL]['ModeratorComment']."</b></em>  You should remove this plugin as its continued installation may cause adverse effects on your server.".addLinkButton("Plugins","/Plugins"));
       }
       if ( isset($caModeration[$pluginURL]['Deprecated']) ) {
         addWarning("Deprecated plugin <b>$plugin</b>","This plugin has been deprecated and should no longer be used due to the following reason(s): <em><b>".$caModeration[$pluginURL]['ModeratorComment']."</b></em>  While this plugin should still be functional, it is not recommended to continue to use it.".addLinkButton("Plugins","/Plugins"));
       }
+      if ( isset($caModeration[$pluginURL]['Blacklist']) || isset($caModeration[$pluginURL]['Deprecated']) ) continue;
+      # Flags set in the plugin's own template reach the application feed but not Moderation.json
+      $status = caFeedStatus($templates,$pluginURL) ?? caFeedStatus($templates,$installedURL);
+      if ( ! $status ) continue;
+      $name = $status['Name'] ? "<b>{$status['Name']}</b>" : "This plugin";
+      $reason = ($status['Reason'] && $status['Reason'] != "Deprecated application") ? "  Reason given: <em>".$status['Reason']."</em>" : "";
+      $more = $status['Support'] ? " (More Information)" : "";
+      if ( $status['Blacklist'] ) {
+        addError("Blacklisted plugin <b>$plugin</b>","$name is blacklisted in Community Applications, so it can no longer be installed from there.$reason  You should remove it, as its continued installation may cause adverse effects on your server.".addLinkButton("Plugins","/Plugins"),$status['Support']);
+      } elseif ( $status['Deprecated'] ) {
+        addWarning("Deprecated plugin <b>$plugin</b>","$name is marked deprecated in Community Applications, by its author or by the moderators.$reason  It should still work for now, but Community Applications no longer offers it for new installs and it may stop working after a future Unraid update.  Check its support thread$more for a replacement or a maintained fork, then remove it here:".addLinkButton("Plugins","/Plugins"),$status['Support']);
+      }
     }
-  } else {
-    addOther("Could not check for <b>blacklisted</b> plugins","The download of the blacklist failed");
   }
 }
 
@@ -1078,7 +1151,7 @@ function mceCheck() {
     if ( exec("cat /var/log/syslog | grep -i 'failed to prefill DIMM database from DMI data'") )
       return;
     if ( is_file("/usr/sbin/mcelog") ) {
-      addError("<b>Machine Check Events</b> detected on your server",addButton("Acknowledge Error","acknowledgeMCE(this.id);")."Your server has detected hardware errors.  The output of mcelog has been loggeg.  Post your diagnostics and ask for assistance on the Unraid forums","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098725");
+      addError("<b>Machine Check Events</b> detected on your server",addButton("Acknowledge Error","acknowledgeMCE(this.id);")."Your server has detected hardware errors.  The output of mcelog has been logged.  Post your diagnostics and ask for assistance on the Unraid forums","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098725");
       $filename = randomFile("/tmp");
       exec("mcelog > $filename 2>&1",$mcelog);
       $mcelog = explode("\n",file_get_contents($filename));
@@ -1142,23 +1215,26 @@ function checkForModeration() {
   if ( ! $dockerRunning ) { return; }
 
   $moderation = readJsonFile($fixPaths['moderation']);
-  if ( ! is_array($moderation) ) { return; }
+  if ( ! $moderation ) { return; }
+  $templates = readJsonFile($fixPaths['templates']);
 
   $dockerClient = new DockerClient();
   $info = $dockerClient->getDockerContainers();
 
   foreach ( $info as $dockerApp ) {
     $image = $dockerApp['Image'];
-    $Repository = str_replace(":latest","",$image);
+    $Repository = preg_replace("/:latest$/","",$image);
 
-    $comments = [];
-    if ( isset($moderation[$image]['ModeratorComment']) ) {
-      $comments = $moderation[$image];
-    }
-    if ( isset($moderation[$Repository]['ModeratorComment']) ) {
-      $comments = $moderation[$Repository];
-    }
+    $comments = moderationForImage($moderation,$image,[$image,$Repository],"ModeratorComment");
     if ( empty($comments) ) {
+      # Flags set in the app's own template (or by CA itself) reach the application feed but not Moderation.json
+      $status = caFeedStatus($templates,$image,false);
+      if ( $status && ($status['Blacklist'] || $status['Deprecated']) ) {
+        $reason = ($status['Reason'] && $status['Reason'] != "Deprecated application") ? "  Reason given: <em>".$status['Reason']."</em>" : "";
+        $what = $status['Blacklist'] ? "blacklisted" : "deprecated";
+        $more = $status['Support'] ? " (More Information)" : "";
+        addWarning("Docker application <b>".$dockerApp['Name']."</b> is $what in Community Applications","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") is marked $what in Community Applications, by its template author or by the moderators.$reason  It may still run, but Community Applications no longer offers it for new installs and it may stop receiving updates.  Check its support thread$more for a replacement.".addLinkButton("Docker","/Docker"),$status['Support']);
+      }
       continue;
     }
     if ( isset($comments['Blacklist']) ) {
@@ -1196,7 +1272,7 @@ function pluginNotCompatible() {
     foreach ( $allApps as $app ) {
       if ( isset($app['Plugin']) ) {
         if ( $app['PluginURL'] == $pluginURL ) {
-          if ( isset($moderation[$pluginURL]) ) {
+          if ( is_array($moderation[$pluginURL] ?? null) ) {
             $app = array_merge($app,$moderation[$pluginURL]);
           }
           if ( ! versionCheck($app) ) {
@@ -1322,7 +1398,7 @@ function extraParamInRepository() {
   $dockerTemplates = new DockerTemplates();
   $info = $dockerTemplates->getAllInfo();
   foreach ($info as $container) {
-    if ( is_file($container['template']) ) {
+    if ( is_file($container['template'] ?? "") ) {
       $xmlTemplate = readXmlFile($container['template']);
 
       $repository = trim($xmlTemplate['Repository']);
@@ -1412,6 +1488,54 @@ function nobodyCared() {
     foreach($interrupts as $line) {
       logger($line);
     }
+  }
+}
+############################################################
+# Check for devices whose driver could not switch off ASPM #
+############################################################
+function aspmNotDisabled() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # Only kernel lines count, and only a driver name and a PCI address of exactly this shape are taken from them
+  $stamp = '\S+ +\d+ [0-9:]+ \S+';
+  $pci = '[0-9a-f]{4,8}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]';
+  $devices = array();
+  $linkDown = array();
+  foreach ( (glob($fixPaths['syslogPath']."/syslog*") ?: array()) as $syslog ) {
+    $file = @fopen($syslog,"r");
+    if ( ! $file ) { continue; }
+    while ( ($line = fgets($file,8192)) !== false ) {
+      if ( strpos($line,"can't disable ASPM; OS doesn't have ASPM control") !== false ) {
+        if ( preg_match("~^$stamp kernel: ([A-Za-z0-9_-]{1,32}) ($pci): can't disable ASPM; OS doesn't have ASPM control\s*$~",$line,$match) ) {
+          # "pci" is the bus, not a driver: a kernel quirk asked, before a driver was loaded
+          if ( $match[1] != "pci" ) { $devices[$match[2]] = $match[1]; }
+        }
+      } elseif ( strpos($line,"Link is Down") !== false ) {
+        if ( preg_match("~^$stamp kernel: [A-Za-z0-9_-]{1,32} ($pci) .*Link is Down\s*$~",$line,$match) ) {
+          $linkDown[$match[1]] = ($linkDown[$match[1]] ?? 0) + 1;
+        }
+      }
+    }
+    fclose($file);
+  }
+  ksort($devices);
+  foreach ($devices as $address => $driver) {
+    # r8169 keeps ASPM off in the chip itself when Linux does not control it, so what the link shows says nothing there.
+    if ( $driver == "r8169" ) { continue; }
+    # The kernel logs the line whatever the current setting is, so only a device that has ASPM enabled right now is reported.
+    # A device that is gone, or whose setting cannot be read, is not reported.
+    if ( ! is_dir("/sys/bus/pci/devices/$address") ) { continue; }
+    $lspci = array();
+    exec("lspci -D -vv -s ".escapeshellarg($address)." 2>/dev/null",$lspci);
+    if ( ! preg_match('~^\s+LnkCtl:\s+ASPM (L0s L1|L0s|L1) Enabled;~m',implode("\n",$lspci),$match) ) { continue; }
+
+    $drops = $linkDown[$address] ?? 0;
+    $title = "The $driver driver could not switch off ASPM for device $address";
+    $text = "The driver of this device asked Linux to switch off ASPM (a PCIe power saving state), or some of its states, which a driver does when that is known to cause trouble with its device.  Linux could not do it, because it does not control ASPM on this system (the system firmware keeps control, or the server was booted with pcie_aspm=off).  ASPM {$match[1]} is enabled for this device right now, set by the BIOS, or by a plugin or script; the log does not say which states the driver wanted off.  ";
+    if ( $drops ) {
+      $text .= "The system log shows the network link of this device going down <b>$drops</b> time".($drops > 1 ? "s" : "").", which also happens when a cable is unplugged, a switch restarts or the network is restarted.  ";
+    }
+    addOther($title,$text."If the device misbehaves (for a network card: dropped connections or slow transfers), disable ASPM for it in the BIOS setup, or in the plugin or script that enables it.  If it works without problems, this can be ignored.");
   }
 }
 ############################################
@@ -1515,6 +1639,148 @@ function templateURLMissing() {
   }
 }
 
+##########################################################################################
+# Check for docker applications whose current template has required fields with no      #
+# default that the saved template does not have                                          #
+##########################################################################################
+
+function templateRequiredFields() {
+  global $fixPaths, $dockerRunning;
+
+  if ( ! $dockerRunning ) { return; }
+  $dockerClient = new DockerClient();
+  $dockerTemplates = new DockerTemplates();
+  $myTemplates = $dockerTemplates->getAllInfo();
+  # the containers that can be compared; without any, the large feed is not needed
+  $myContainers = [];
+  foreach ($dockerClient->getDockerContainers() as $container) {
+    $name = $container['Name'];
+    # the saved template Docker Manager uses for this container; none when something else made it (compose, docker run)
+    $templateFile = $myTemplates[$name]['template'] ?? "";
+    if ( ! $templateFile || ! is_file($templateFile) ) { continue; }
+    $xml = @simplexml_load_file($templateFile);
+    if ( ! $xml ) { continue; }
+    # a version 2 template (what Docker Manager saves) without Config lines has no fields; an old version 1 template is not compared
+    if ( ! isset($xml->Config) && (string)$xml['version'] != "2" ) { continue; }
+    $url = trim((string)$xml->TemplateURL);
+    if ( ! $url || strtolower($url) == "false" ) { continue; }
+    $myContainers[$name] = $xml;
+  }
+  if ( ! $myContainers ) { return; }
+  $feed = fullApplicationFeed();
+  if ( ! is_array($feed['applist'] ?? null) ) { return; }
+
+  # raw GitHub address without scheme variants or branch, so master and main match
+  $urlKey = function($url) {
+    $url = preg_replace('~^https?://raw\.github(usercontent)?\.com/~i','https://raw.githubusercontent.com/',trim($url));
+    $url = preg_replace('~^https?://github\.com/([^/]+)/([^/]+)/(raw|blob)/~i','https://raw.githubusercontent.com/$1/$2/',$url);
+    $url = str_replace("/refs/heads/","/",$url);
+    if ( preg_match('~^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/[^/]+/(.+)$~i',$url,$m) ) {
+      return strtolower("$m[1]/$m[2]/$m[3]");
+    }
+    return strtolower($url);
+  };
+  # image without tag, digest or Docker Hub prefix
+  $repoKey = function($repo) {
+    $repo = preg_replace('~(@.*|:[^/]+)$~','',strtolower(trim($repo)));
+    return preg_replace('~^((docker\.io|index\.docker\.io|registry\.hub\.docker\.com)/)?(library/)?~','',$repo);
+  };
+  # a field is identified by its type and target (port also by protocol); a field turned off counts as its real type
+  $fields = function($configs) {
+    $out = [];
+    foreach ($configs as $a) {
+      $type = strtolower(trim($a['Type'] ?? ""));
+      $disabled = (strpos($type,"disabled:") === 0) || (stripos(trim($a['Name'] ?? ""),"disabled:") === 0);
+      if ( strpos($type,"disabled:") === 0 ) { $type = substr($type,9); }
+      $target = trim($a['Target'] ?? "");
+      if ( $type == "path" && strlen($target) > 1 ) { $target = rtrim($target,"/"); }
+      $key = ($type == "port") ? "port:$target/".(strtolower(trim($a['Mode'] ?? "")) ?: "tcp") : "$type:$target";
+      $out[$key] = ['type'=>$type,'target'=>$target,'name'=>strtolower(trim($a['Name'] ?? "")),'disabled'=>$disabled,
+                    'required'=>strtolower($a['Required'] ?? "") == "true",'noDefault'=>trim($a['Default'] ?? "") === "" && trim($a['value'] ?? "") === ""];
+    }
+    return $out;
+  };
+
+  # the same image moved to another registry (Docker Hub to ghcr.io or lscr.io, for example)
+  $baseKey = function($repo) use ($repoKey) {
+    return preg_replace('~^(ghcr\.io|lscr\.io|quay\.io|gcr\.io|public\.ecr\.aws)/~','',$repoKey($repo));
+  };
+
+  $apps = [];
+  $byUrl = [];
+  foreach ($feed['applist'] as $app) {
+    if ( ! is_array($app) || ! empty($app['Plugin']) || ! is_string($app['Repository'] ?? null) || empty($app['Config']) ) { continue; }
+    $i = count($apps);
+    $apps[] = $app;
+    foreach (['TemplateURL','caTemplateURL'] as $k) {
+      if ( ! is_string($app[$k] ?? null) || ! $app[$k] ) { continue; }
+      $key = $urlKey($app[$k]);
+      if ( ! in_array($i,$byUrl[$key] ?? [],true) ) { $byUrl[$key][] = $i; }  # both addresses of one app count once
+    }
+  }
+
+  foreach ($myContainers as $name => $xml) {
+    $image = $baseKey((string)$xml->Repository);
+    $url = trim((string)$xml->TemplateURL);
+
+    # match by template address, and the image has to be the same (it may have moved to another registry);
+    # no match, or several and nothing to tell them apart, means nothing is compared
+    $found = $byUrl[$urlKey($url)] ?? [];
+    $found = array_values(array_filter($found,function($i) use ($apps,$baseKey,$image) { return $baseKey($apps[$i]['Repository']) == $image; }));
+    if ( count($found) > 1 ) {
+      $support = trim((string)$xml->Support);
+      $project = trim((string)$xml->Project);
+      $found = array_values(array_filter($found,function($i) use ($apps,$support,$project) {
+        return ($support && ($apps[$i]['Support'] ?? "") == $support) || ($project && ($apps[$i]['Project'] ?? "") == $project);
+      }));
+    }
+    if ( count($found) != 1 ) { continue; }
+
+    $configs = $apps[$found[0]]['Config'];
+    if ( isset($configs['@attributes']) ) { $configs = [$configs]; }
+    $currentConfigs = [];
+    foreach ($configs as $config) {
+      if ( ! is_array($config) || ! is_array($config['@attributes'] ?? null) ) { continue; }
+      # the feed has the value next to the attributes; templates often set the default only there
+      $value = $config['value'] ?? "";
+      $currentConfigs[] = $config['@attributes'] + ['value'=>is_scalar($value) ? (string)$value : ""];
+    }
+    $current = $fields($currentConfigs);
+    $savedConfigs = [];
+    foreach ($xml->Config as $config) {
+      $savedConfigs[] = array_map('strval',iterator_to_array($config->attributes()));
+    }
+    $saved = $fields($savedConfigs);
+    $extra = (string)$xml->ExtraParams;
+    # port mappings do nothing on the host's or another container's network
+    $noPorts = preg_match('/^((host|none)$|container:)/i',trim((string)$xml->Network)) || preg_match('/--(net|network)(=|\s+)[\'"]?((host|none)([\'"\s]|$)|container:)/',$extra);
+    # set through Extra Parameters instead of a field
+    $inExtra = function($field) use ($extra) {
+      $target = preg_quote($field['target'],"~");
+      if ( $field['type'] == "variable" ) { return preg_match('~--env-file|(^|\s)(-e|--env)(=|\s*)["\']?'.$target.'(=|["\'\s]|$)~',$extra); }
+      if ( $field['type'] == "path" ) { return preg_match('~(:|target=|dst=|destination=)'.$target.'/?(["\':,\s]|$)~',$extra); }
+      return preg_match('~(^|\s)(-p|--publish)(=|\s*)["\']?(\S*:)?'.$target.'(/|["\'\s]|$)~',$extra);
+    };
+
+    $missing = [];
+    foreach ($current as $key => $field) {
+      if ( ! $field['required'] || ! $field['noDefault'] || $field['disabled'] || isset($saved[$key]) ) { continue; }
+      if ( $field['target'] === "" || ! in_array($field['type'],['path','port','variable']) ) { continue; }
+      if ( ($noPorts && $field['type'] == "port") || $inExtra($field) ) { continue; }
+      # a path or port with the same name at another target is the user's own choice
+      if ( $field['type'] != "variable" && $field['name'] ) {
+        foreach ($saved as $savedKey => $savedField) {
+          if ( ! isset($current[$savedKey]) && $savedField['type'] == $field['type'] && $savedField['name'] == $field['name'] ) { continue 2; }
+        }
+      }
+      $missing[] = ucfirst($field['type'])." <b>".htmlspecialchars($field['target'])."</b> (required, no default)";
+    }
+    if ( $missing ) {
+      addOther("Docker application <b>$name</b> is missing settings that its template now asks for","The current template for <b>$name</b> has: ".implode(", ",$missing).". This is not an error by itself: your container may provide the same thing another way, and nothing has been changed. If the application needs it, edit the container and add the field with the target shown.");
+    }
+  }
+}
+
 function marvelControllerTest() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
 
@@ -1577,6 +1843,37 @@ function lessThan2G() {
   }
 }
 
+##############################################################################
+# Intel Atom C2000 of a stepping affected by erratum AVR54                  #
+##############################################################################
+function atomC2000AVR54() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # Family 6, model 77 (4Dh) is the Atom C2000 (Avoton / Rangeley); the model name confirms it
+  $cpuinfo = @file_get_contents($fixPaths['cpuinfo']);
+  if ( ! $cpuinfo ) { return; }
+  if ( ! preg_match("/^cpu family\s*:\s*6\s*$/m",$cpuinfo) || ! preg_match("/^model\s*:\s*77\s*$/m",$cpuinfo) ) { return; }
+  if ( ! preg_match("/^model name\s*:.*Atom\(TM\) CPU\s+(C2\d{3})/m",$cpuinfo,$cpu) ) { return; }
+
+  # Only the processor's own host bridge tells the stepping: in a VM, 00:00.0 is an emulated chipset with a revision of its own
+  $bridge = $fixPaths['socBridge'];
+  $vendor = trim((string)@file_get_contents("$bridge/vendor"));
+  $device = trim((string)@file_get_contents("$bridge/device"));
+  if ( strcasecmp($vendor,"0x8086") || ! preg_match("/^0x1f0[0-9a-f]$/i",$device) ) { return; }
+
+  # The CPUID is 406D8 for both B0 and C0, so the stepping comes from the PCI revision ID of
+  # device 00:00.0 (Intel 329460, Table 8): 2 = B0, 3 = C0. Intel lists AVR54 for B0 only, fixed in C0.
+  if ( strcasecmp(trim((string)@file_get_contents("$bridge/revision")),"0x02") ) { return; }
+
+  addWarning("<b>Intel Atom C2000</b> processor ({$cpu[1]}) is an early stepping affected by erratum AVR54",
+    "Intel lists erratum AVR54 for the B0 stepping of this processor family, fixed in C0: the LPC clock outputs may stop working, and when that happens the system will no longer boot. ".
+    "This server reports stepping <b>B0</b> (PCI revision 0x02 of device 00:00.0). ".
+    "You may have nothing to fix: the board maker may already have corrected this board, and software cannot see that. Ask the board or NAS vendor whether yours has the correction. ".
+    "If it does, ignore this warning. If it does not, or you cannot find out, keep your backups current and consider a replacement. ".
+    "Source: Intel Atom C2000 Product Family Specification Update, document 329460, erratum AVR54.",
+    "https://www.intel.com/content/dam/www/public/us/en/documents/specification-updates/atom-c2000-family-spec-update.pdf");
+}
+
 function checkDockerCompatible() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
@@ -1595,17 +1892,23 @@ function checkDockerCompatible() {
     $image = $dockerApp['Image'];
     $Repository = explode(":",$image);
     $index = searchArray($allApps,"Repository",$Repository[0]);
-    if ( $index === false ) { continue;}
-    $template = $allApps[$index];
-    if ( isset($moderation[$Repository[0]]) ) {
-      $template = array_merge($template,$moderation[$Repository[0]]);
+    # several templates can use one image: warn only when none of them fits this version of Unraid
+    $candidates = ( $index === false ) ? templatesForImage($allApps,$image) : [$allApps[$index]];
+    # an official image (nginx, redis) belongs to no single app, so the limits of one app's template say nothing about it
+    $official = strpos(normalizeImage($image)['name'],"library/") === 0;
+    $template = null;
+    foreach ( $candidates as $candidate ) {
+      if ( $official ) { unset($candidate['MinVer'],$candidate['MaxVer']); }
+      $candidate = array_merge($candidate,moderationForImage($moderation,$image,[$candidate['Repository'],$Repository[0]],"",true));
+      if ( versionCheck($candidate) ) { continue 2; }
+      $template = $template ?? $candidate;
     }
-    if ( ! versionCheck($template) ) {
-      unset($verMsg);
-      if ( $template['MinVer'] ) {
+    if ( $template ) {
+      $verMsg = "";
+      if ( $template['MinVer'] ?? "" ) {
         $verMsg = "Minimum OS Version: Unraid v{$template['MinVer']} ";
       }
-      if ( $template['MaxVer'] ) {
+      if ( $template['MaxVer'] ?? "" ) {
         $verMsg .= "Maximum OS Version: Unraid v{$template['MaxVer']}";
       }
       addWarning("{$template['Name']} ({$template['Repository']}) Incompatible","{$template['Name']} has been flagged as being incompatible with your version of Unraid.  $verMsg");
@@ -1924,6 +2227,101 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
     "If the writes were one-off (a flash backup restore, a large copy to the flash), ignore this warning.";
   @file_put_contents($stateFile,json_encode($sample + ["warned"=>[$title,$text]]));
   addWarning($title,$text);
+}
+
+###################################################################
+# Check for scrub / balance schedules of a pool or disk that is gone #
+###################################################################
+# The Scrub and Balance schedule forms of a btrfs (zfs) device write /boot/config/plugins/dynamix/{scrub,balance}_<name>.cron
+# and nothing removes that file when the pool is removed or renamed or the disk is reformatted to another file system: the
+# form is no longer shown, and the job still runs, fails and logs nothing (the scripts send all output to /dev/null).
+# The target is read from the command in the file, not from the file name (the name was fixed when the file was written and
+# says nothing about what the command runs now), and compared with Unraid's own configuration (disks.ini and /boot/config/pools), never with what is mounted, so a
+# stopped array does not make a valid schedule look stale. An encrypted file system is "luks:btrfs" there.
+function staleScrubBalanceSchedules() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
+
+  $cronFiles = array_merge(glob("/boot/config/plugins/dynamix/scrub_*.cron") ?: [],glob("/boot/config/plugins/dynamix/balance_*.cron") ?: []);
+  if ( ! $cronFiles ) return;
+  $disks = my_parse_ini_file($fixPaths['disks.ini'],true);
+  if ( ! is_array($disks) || ! $disks ) return;   # no configuration to compare with: report nothing
+
+  $vars = my_parse_ini_file($fixPaths['var.ini']);
+  $started = ($vars['mdState'] ?? "") == "STARTED";
+  $known = [];   # name => file system as configured ("" while not known yet), only for devices that exist
+  foreach ( $disks as $disk ) {
+    $name = $disk['name'] ?? "";
+    $type = $disk['type'] ?? "";
+    if ( $name === "" || ! in_array($type,["Data","Cache","Boot"]) ) continue;
+    if ( $type == "Data" && ($disk['status'] ?? "") == "DISK_NP" ) {   # slot without a disk
+      if ( $started ) continue;
+      $known[$name] = "";   # array stopped: the disks may be in the middle of being assigned again
+      continue;
+    }
+    $known[$name] = preg_replace("/^luks:/","",$disk['fsType'] ?? "");
+  }
+  foreach ( glob("/boot/config/pools/*.cfg") ?: [] as $poolCfg ) {
+    $name = basename($poolCfg,".cfg");
+    if ( isset($known[$name]) && $known[$name] !== "" && $known[$name] !== "auto" ) continue;   # disks.ini already says which file system
+    $cfg = my_parse_ini_file($poolCfg);
+    $known[$name] = preg_replace("/^luks:/","",$cfg['diskFsType'] ?? ($known[$name] ?? ""));
+  }
+  $mounts = @file("/proc/mounts",FILE_IGNORE_NEW_LINES) ?: [];
+
+  $stale = [];
+  foreach ( $cronFiles as $file ) {
+    # Only a file in which every job is stale: the advice is to remove the whole file
+    $active = 0;
+    $inFile = [];
+    foreach ( @file($file,FILE_IGNORE_NEW_LINES) ?: [] as $line ) {
+      $line = trim($line);
+      if ( $line === "" || $line[0] == "#" ) continue;
+      $active++;
+      if ( ! preg_match("#^.*/scripts/(btrfs_scrub|btrfs_balance|zfs_scrub)\s+start\s+(\S+)#",$line,$m) ) continue;
+      $need = ($m[1] == "zfs_scrub") ? "zfs" : "btrfs";
+      if ( $need == "zfs" ) {
+        $target = $m[2];
+        if ( ! preg_match("/^[A-Za-z][A-Za-z0-9_.:-]*$/",$target) ) continue;
+      } else {
+        if ( ! preg_match("#^/mnt/([^/]+)/?$#",$m[2],$t) ) continue;   # not an array disk or pool mount point: not ours to judge
+        $target = $t[1];
+      }
+      $isDisk = (bool)preg_match("/^disk[0-9]+$/",$target);
+      $mounted = false;   # still mounted with the right file system (a pool made outside Unraid's configuration)
+      foreach ( $mounts as $mount ) {
+        $f = explode(" ",$mount);
+        if ( $need == "zfs" ? ((($f[0] ?? "") === $target || strpos($f[0] ?? "","$target/") === 0) && ($f[2] ?? "") == "zfs") : (($f[1] ?? "") === "/mnt/$target" && ($f[2] ?? "") == "btrfs") ) $mounted = true;
+      }
+      if ( $mounted ) continue;
+      if ( ! isset($known[$target]) ) {
+        $reason = $isDisk ? "$target is not assigned to the array any more" : "the pool $target no longer exists";
+      } elseif ( $known[$target] !== "" && $known[$target] !== "auto" && $known[$target] !== $need ) {
+        $reason = ($isDisk ? "$target" : "the pool $target")." is formatted ".$known[$target]." now, not $need";
+      } else {
+        continue;
+      }
+      $inFile[] = [$target,$reason,($m[1] == "btrfs_balance" ? "balance" : "scrub")];
+    }
+    if ( count($inFile) != $active ) continue;
+    foreach ( $inFile as [$target,$reason,$job] ) {
+      $stale[$target]['reason'] = $reason;
+      $stale[$target]['files'][basename($file)] = $job;
+    }
+  }
+
+  foreach ( $stale as $target => $info ) {
+    $names = array_keys($info['files']);
+    $list = implode(", ",array_map(function($n) { return "<b>".htmlspecialchars($n,ENT_QUOTES)."</b>"; },$names));
+    $remove = "rm -f ".implode(" ",array_map(function($n) { return escapeshellarg("/boot/config/plugins/dynamix/$n"); },$names))." && /usr/local/sbin/update_cron";
+    addWarning("Scrub / balance schedule for <b>".htmlspecialchars($target,ENT_QUOTES)."</b> no longer matches a device",
+      "Unraid still runs the ".implode(" and ",array_unique(array_values($info['files'])))." schedule in $list for ".htmlspecialchars($target,ENT_QUOTES).", but ".htmlspecialchars($info['reason'],ENT_QUOTES).". ".
+      "Each run fails and nothing is written to the log (the job's output goes to /dev/null), so nothing is scrubbed or balanced and nothing says so. ".
+      "Unraid does not remove a schedule when a pool is removed or renamed or a disk is formatted again, and the device's page no longer shows it. ".
+      "To remove it, run this at the command prompt: <b>".htmlspecialchars($remove,ENT_QUOTES)."</b>. ".
+      "If the pool or disk is coming back with the same name and file system, ignore this warning; or create it again and set its Scrub / Balance schedule to Disabled, which removes the file. ".
+      "If you remove the file and use the name again later, set the schedule again: its page can still show the old one."
+    );
+  }
 }
 
 function unassignedDevicesPlus() {
@@ -2278,6 +2676,53 @@ function testDockerOptsIp() {
   }
 }
 
+##############################################################
+# Check for share set to Copy-on-Write, but NOCOW folder (C) #
+##############################################################
+function nocowMismatch() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  if ( version_compare($unRaidVersion,"6.10.0","<") ) return;
+
+  $disks = my_parse_ini_file($fixPaths['disks.ini'],true);
+  foreach ( $disks as $disk ) {
+    if ( ($disk['status'] ?? "") !== "DISK_OK" ) continue;
+    if ( strpos($disk['fsType'] ?? "","btrfs") === false ) continue;
+    # leave disks that are spun down asleep, as writeToDriveTest() does
+    if ( ($fixSettings['disableSpinUp'] ?? "true") == "true" && ( stripos($disk['color'] ?? "","blink") || ($disk['spundown'] ?? "") == "1" ) ) continue;
+    $btrfs[] = $disk['name'];
+  }
+  if ( ! isset($btrfs) ) return;
+
+  # Effective share settings as emhttp has them.  A share without a .cfg file, or without a
+  # shareCOW line in it, uses the default "auto" (Copy-on-Write), as on the share settings page.
+  $shareStates = @parse_ini_file("/var/local/emhttp/shares.ini",true) ?: [];
+
+  foreach ( $shareList as $share ) {
+    if ( startsWith($share,".") ) continue;
+    if ( isset($shareStates[$share]['cow']) ) {
+      $cow = $shareStates[$share]['cow'];
+    } else {
+      $shareCfg = is_file("/boot/config/shares/$share.cfg") ? my_parse_ini_file("/boot/config/shares/$share.cfg") : [];
+      $cow = $shareCfg['shareCOW'] ?? "auto";
+    }
+    if ( $cow == "no" ) continue;
+    foreach ( $btrfs as $pool ) {
+      $path = "/mnt/$pool/$share";
+      if ( ! is_dir($path) ) continue;
+      $attr = exec("lsattr -d ".escapeshellarg($path)." 2>/dev/null",$output,$exitCode);
+      if ( $exitCode !== 0 ) continue;  # cannot read the attribute: nothing is reported
+      $flags = explode(" ",$attr)[0];
+      if ( strpos($flags,"C") !== false ) {
+        $shareHTML = htmlspecialchars($share,ENT_QUOTES);
+        $poolHTML = htmlspecialchars($pool,ENT_QUOTES);
+        $command = htmlspecialchars("find ".escapeshellarg($path)." -xdev -type d -exec chattr -C {} +",ENT_QUOTES);
+        addWarning("Share <b>$shareHTML</b> is set to use Copy-on-Write, but its folder on <b>$poolHTML</b> has the No Copy-on-Write (NOCOW) attribute","New files created in this folder will silently not have checksums and will not self-heal on a redundant pool.  The share setting only applies when the folder is first created, so it cannot be changed on the share's settings page.  If NOCOW was chosen on purpose, for example for VM disks or databases, ignore this warning.  Otherwise, to make new files use Copy-on-Write, stop anything using the share and run <b>$command</b> at the command prompt.  It changes the folders in the share, including any subfolder set to NOCOW on purpose, but not those inside a nested btrfs subvolume.  Files which already exist keep the NOCOW attribute until they are copied (not moved) to a new file.","https://forums.unraid.net/topic/123037-reconsider-btrfs-nocow-default-option-on-domains-share-due-to-irrecoverable-corruption-risks/");
+      }
+    }
+  }
+}
+
 function corruptFlash() {
   global $fixPaths, $unRaidVersion, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
@@ -2341,6 +2786,158 @@ function eth0NoIP() {
   }
 }
 
+##############################################################################
+# Shutdown time-out shorter than the time containers and VMs may need       #
+##############################################################################
+function shutdownTimeoutFit() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # The stop scripts this models were checked from 6.12.0 on
+  if ( version_compare($unRaidVersion,"6.12.0","<") ) { return; }
+
+  $incomplete = [];
+
+  # rc.local_shutdown: timeout ${shutdownTimeout:-90} around the whole array stop; 0 means no limit
+  $unRaidVars = my_parse_ini_file($fixPaths['var.ini']);
+  $shutdown = trim((string)($unRaidVars['shutdownTimeout'] ?? ""));
+  if ( $shutdown === "" ) { $shutdown = "90"; }
+  if ( ! ctype_digit($shutdown) ) {
+    if ( preg_match("/^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?[smhd]?$/i",$shutdown) ) { return; }   # fractions, exponents and units are valid too, not judged here
+    addWarning("<b>Shutdown time-out</b> is not a valid number",
+      "The shutdown time-out is set to <b>".htmlspecialchars($shutdown)."</b>. Unraid cannot use that, so every shutdown is forced at once, which leads to an unclean shutdown and a parity check. Set a number of seconds here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
+    return;
+  }
+  $shutdown = (int)$shutdown;
+  if ( $shutdown === 0 ) { return; }
+  $margin = 15;   # unmount, sync, daemons stopping: part of the advice, never the reason for the warning
+
+  # Containers: running now (paused included), or set to autostart
+  $dockerSec = 0;
+  $dockerText = "";
+  $rcDocker = (string)@file_get_contents("/etc/rc.d/rc.docker");
+  if ( $dockerRunning && $rcDocker !== "" ) {
+    # What the installed script does: since 6.12.5 the Docker stop time-out overrides each container's own, and since 7.0
+    # it stops only the containers Unraid manages; the daemon stops the others when it exits, within 30 s
+    $override = strpos($rcDocker,'--time=${DOCKER_TIMEOUT') !== false;
+    $managedOnly = strpos($rcDocker,"net.unraid.docker.managed=") !== false;
+    $managed = [];
+    $others = [];
+    $all = [];
+    $lines = [];
+    exec("timeout 20 docker ps -a --format '{{.Names}}|{{.State}}|{{.Labels}}' 2>/dev/null",$lines,$rc);
+    if ( $rc ) { $incomplete[] = "Docker"; }
+    foreach ( $lines as $line ) {
+      $part = explode("|",$line,3);
+      if ( count($part) < 3 ) { continue; }
+      $all[$part[0]] = true;
+      # rc.docker lists containers with docker ps, which includes paused ones
+      if ( $part[1] != "running" && $part[1] != "paused" ) { continue; }
+      # rc.docker greps the labels for "net.unraid.docker.managed=", so an empty value counts as managed
+      if ( ! $managedOnly || strpos($part[2],"net.unraid.docker.managed=") !== false ) { $managed[$part[0]] = true; } else { $others[$part[0]] = true; }
+    }
+    foreach ( @file("/var/lib/docker/unraid-autostart",FILE_IGNORE_NEW_LINES|FILE_SKIP_EMPTY_LINES) ?: [] as $line ) {
+      $name = strtok(trim($line)," ");
+      if ( $name !== false && isset($all[$name]) && ! isset($others[$name]) ) { $managed[$name] = true; }
+    }
+    $stopTime = 10;
+    $unlimited = "";
+    if ( $override ) {
+      $dockerCfg = @my_parse_ini_file("/boot/config/docker.cfg");
+      $value = trim((string)($dockerCfg['DOCKER_TIMEOUT'] ?? ""));
+      if ( ctype_digit($value) ) {
+        $stopTime = (int)$value;
+      } elseif ( preg_match("/^-\d+$/",$value) ) {
+        $unlimited = "The Docker stop time-out is set to <b>$value</b>, which means no limit. Set a number of seconds on the Docker settings page: ".addLinkButton("Docker Settings","/Settings/DockerSettings");
+      } elseif ( $value !== "" ) {
+        $others += $managed;   # docker stop refuses the value, which leaves the containers to the daemon
+        $managed = [];
+      }
+    }
+    # Longest own stop time-out of these containers, one docker inspect for all of them.
+    # Unset means Docker's default of 10 s; a negative value (-1 here) means no limit.
+    $noLimit = "";
+    $ownStop = function($names) use (&$incomplete,&$noLimit) {
+      $longest = 0;
+      $out = [];
+      exec("timeout 20 docker inspect --format='{{.Name}}|{{.Config.StopTimeout}}' ".implode(" ",array_map("escapeshellarg",$names))." 2>/dev/null",$out,$rc);
+      if ( $rc == 124 || ! $out ) { $incomplete[] = "Docker"; return 10; }
+      foreach ( $out as $line ) {
+        $own = trim(explode("|",$line,2)[1] ?? "");
+        if ( ! is_numeric($own) ) { $own = 10; }
+        if ( (int)$own < 0 ) { $noLimit = ltrim(explode("|",$line,2)[0],"/"); return -1; }
+        $longest = max($longest,(int)$own);
+      }
+      return $longest;
+    };
+    $parts = [];
+    if ( $managed ) {
+      if ( ! $override ) {
+        $stopTime = $ownStop(array_keys($managed));
+        if ( $stopTime < 0 ) {
+          $unlimited = "The container <b>".htmlspecialchars($noLimit)."</b> has a negative stop time-out of its own (--stop-timeout in Extra Parameters), which means no limit. Set a number of seconds there instead.";
+        }
+      }
+      if ( $unlimited ) {
+        addWarning("<b>Container stop time-out</b> is unlimited",
+          "When the array stops, Unraid waits for the containers to stop. If one of them does not stop on its own, the shutdown time-out ($shutdown s) runs out and the shutdown is forced, which leads to an unclean shutdown and a parity check. $unlimited");
+      } else {
+        # all of them are stopped together
+        $dockerSec += $stopTime;
+        $parts[] = count($managed)." container".(count($managed) > 1 ? "s" : "")." stopped together: $stopTime s";
+      }
+    }
+    if ( $others ) {
+      $sec = $ownStop(array_keys($others));
+      $sec = $sec < 0 ? 30 : min(30,$sec);
+      $dockerSec += $sec;
+      $parts[] = count($others)." container".(count($others) > 1 ? "s" : "")." stopped when Docker exits: $sec s";
+    }
+    $dockerText = implode(" + ",$parts);
+  }
+
+  # VMs: running now, paused, asleep, or set to autostart (stopped ones too)
+  $vmSec = 0;
+  $vmText = "";
+  if ( is_file("/var/run/libvirt/libvirtd.pid") ) {
+    $list = function($option) use (&$incomplete) {
+      $out = [];
+      exec("timeout 10 virsh list $option 2>/dev/null",$out,$rc);
+      if ( $rc ) { $incomplete[] = "libvirt"; }
+      return array_filter(array_map("trim",$out),"strlen");
+    };
+    $asleep = preg_grep("/pmsuspended/",$list("--state-other")) ? $list("--state-other --name") : [];
+    $vms = array_diff(array_unique(array_merge($list("--state-running --name"),$list("--state-paused --name"),$list("--all --autostart --name"))),$asleep);
+    if ( $vms || $asleep ) {
+      # rc.libvirt stop_running_machines: all VMs are handled together, but each stage that has VMs in it can wait up to
+      # TIMEOUT: hibernate (when set), shut down, then the ones that are asleep. After that they are forced off.
+      $domainCfg = @my_parse_ini_file("/boot/config/domain.cfg");
+      $rcLibvirt = (string)@file_get_contents("/etc/rc.d/rc.libvirt");
+      # from 7.0 the default of 60 is set before domain.cfg is read, so an empty value there means no wait at all
+      $emptyIsZero = strrpos($rcLibvirt,"domain.cfg") > strpos($rcLibvirt,'TIMEOUT=${TIMEOUT:-60}');
+      $value = trim((string)($domainCfg['TIMEOUT'] ?? "60"));
+      $vmTimeout = ( $value === "" && ! $emptyIsZero ) ? 60 : max(0,(int)$value);
+      $stages = [];
+      if ( $vms && ($domainCfg['HOSTSHUTDOWN'] ?? "") == "hibernate" ) { $stages[] = "hibernate"; }
+      if ( $vms ) { $stages[] = "shut down"; }
+      # the script stops the first sleeping VM at once; only with more of them does it wait
+      if ( count($asleep) > 1 ) { $stages[] = "stop sleeping VMs"; }
+      $vmSec = $vmTimeout * count($stages);
+      $count = count($vms) + count($asleep);
+      $vmText = "$count VM".($count > 1 ? "s" : "").": VM shutdown time-out ".($stages ? $vmTimeout : 0)." s".(count($stages) > 1 ? " x ".count($stages)." stages (".implode(", ",$stages).")" : "");
+    }
+  }
+
+  $needed = $vmSec + $dockerSec;
+  if ( $shutdown >= $needed ) { return; }
+
+  $recommended = (int)ceil(($needed + $margin) / 10) * 10;
+  addWarning("<b>Shutdown time-out</b> may be too short for the containers and VMs",
+    "When the server shuts down, Unraid waits at most the shutdown time-out ($shutdown s) for the array to stop, then forces the shutdown, which leads to an unclean shutdown and a parity check. ".
+    "Stopping the containers and VMs that are running or set to autostart can take ".implode(" + ",array_filter([$vmText,$dockerText]))." = <b>$needed s</b>. ".
+    ($incomplete ? implode(" and ",array_unique($incomplete))." did not answer in time, so the real time can be longer. " : "").
+    "Set the shutdown time-out to at least $recommended s, which leaves $margin s for unmounting. Change it here: ".addLinkButton("Disk Settings","/Settings/DiskSettings"));
+}
+
 function dockerUpdatePatch() {
   global $fixPaths, $unRaidVersion, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
@@ -2354,6 +2951,64 @@ function legacyMyServers() {
 
   if ( is_file("/var/log/plugins/dynamix.unraid.net.plg") && version_compare($unRaidVersion,"6.10.0","<") ) {
     addError("MyServers installed on Legacy OS","MyServers/Connect is incompatible with your OS version.  You need to either uninstall MyServers/Connect or upgrade the OS to continue to enjoy the benefits of MyServers/Connect");
+  }
+}
+
+##############################################################################
+# Container that uses the network of another container which no longer exists #
+##############################################################################
+function networkContainerGone() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  if ( ! $dockerRunning ) { return; }
+
+  # Docker keeps the network container's ID in NetworkMode (container:<id>). When that container is
+  # recreated (update, Apply) it gets a new ID, and the containers using its network are left with
+  # only loopback until they are rebuilt.
+  exec("timeout 20 docker ps -a --no-trunc --format='{{.ID}} {{.Names}}' 2>/dev/null",$rows,$exitCode);
+  if ( $exitCode !== 0 ) { return; }   # a partial list would make existing containers look gone
+  $known = [];
+  foreach ( $rows as $row ) {
+    [$id,$names] = array_pad(explode(" ",$row,2),2,"");
+    $ids[] = $id;
+    foreach ( array_merge([$id],explode(",",$names)) as $key ) { $known[$key] = true; }
+  }
+  if ( ! isset($ids) ) { return; }
+
+  $DockerTemplates = new DockerTemplates();
+  exec("timeout 20 docker inspect --format='{{.Name}} {{.State.Status}} {{.HostConfig.NetworkMode}}' ".implode(" ",array_map("escapeshellarg",$ids))." 2>/dev/null",$modes);
+  foreach ( $modes as $row ) {
+    [$name,$state,$mode] = array_pad(explode(" ",ltrim($row,"/"),3),3,"");
+    if ( strncmp($mode,"container:",10) ) { continue; }
+    $net = substr($mode,10);
+    if ( $net === "" || isset($known[$net]) ) { continue; }
+    # Only containers with a template: Unraid can rebuild those, the others were made outside of it (docker run, compose)
+    $template = $DockerTemplates->getUserTemplate($name);
+    if ( ! $template ) { continue; }
+    # Ask Docker itself: only its answer that there is no such container counts, not a time-out or another error
+    $answer = [];
+    exec("timeout 10 docker container inspect --format='{{.Id}}' ".escapeshellarg($net)." 2>&1",$answer);
+    if ( ! preg_grep("/no such container/i",$answer) ) { continue; }
+
+    if ( $state == "running" || $state == "paused" ) {
+      $now = "It still shows as running (and healthy, if it has a health check), but only loopback (lo) is left inside it, so it cannot reach anything over the network and cannot be reached.";
+    } else {
+      $now = "It will not start until it is rebuilt: Docker reports <em>joining network namespace of container: No such container</em>.";
+    }
+
+    # The name of the network container, as the template has it
+    $xml = is_file($template) ? @simplexml_load_file($template) : false;
+    $wanted = "";
+    if ( $xml && preg_match("/^container:([A-Za-z0-9][A-Za-z0-9_.-]*)$/",trim((string)$xml->Network),$match) ) { $wanted = $match[1]; }
+    elseif ( $xml && preg_match("/--net(?:work)?(?:=|\s+)[\"']?container:([A-Za-z0-9][A-Za-z0-9_.-]*)/",(string)$xml->ExtraParams,$match) ) { $wanted = $match[1]; }
+    if ( $wanted !== "" && isset($known[$wanted]) ) {
+      $fix = "<b>$wanted</b> was recreated, for example by an update, so it now has a new ID, and $name still points at the old one. This mostly happens after unattended updates. Open the Docker page and, if asked, confirm the rebuild, or edit $name and select Apply: ".addLinkButton("Docker","/Docker");
+    } else {
+      $fix = ($wanted !== "" ? "There is no container named <b>$wanted</b> any more. " : "")."Either restore or reinstall the network container under the same name first, then edit $name and select Apply, or edit $name and choose another network. Do this before you open the Docker page: while the network container is missing, Unraid can rebuild $name without any network. ";
+    }
+    addWarning("Docker application <b>$name</b> has lost its network: the container whose network it uses no longer exists",
+      "$name uses the network of another container (Network Type <b>container:</b>, for example an app routed through a VPN container). $now ".$fix.
+      addLinkButton("Edit $name","/Docker/UpdateContainer?xmlTemplate=edit:$template"));
   }
 }
 
@@ -2557,7 +3212,7 @@ function TSHostMode() {
   $dockerTemplates = new DockerTemplates();
   $info = $dockerTemplates->getAllInfo();
   foreach ($info as $container) {
-    if ( is_file($container['template']) ) {
+    if ( is_file($container['template'] ?? "") ) {
       $xmlTemplate = readXmlFile($container['template']);
 
       if ( $xmlTemplate['Network'] == "host"  &&  ($xmlTemplate['TailscaleEnabled'] ??false) == true) {
@@ -2565,5 +3220,76 @@ function TSHostMode() {
       }
     }
   }
+}
+
+##############################################################################
+# AMD: the reset before this boot was caused by a hardware fault            #
+##############################################################################
+function amdResetReason() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # On AMD Zen the kernel (6.16 and later, arch/x86/kernel/cpu/amd.c) reads the FCH S5 reset status at boot, clears it, and logs
+  # one line per reason bit: "x86/amd: Previous system reset reason [0x08000800]: an uncorrected error caused a data fabric sync flood event"
+  # /var/log is in RAM, so every syslog file there belongs to the current boot.
+  $value = null;
+  $varLog = @scandir($fixPaths['syslogPath']);
+  if ( ! is_array($varLog) ) { return; }
+  foreach ($varLog as $syslog) {
+    if ( ! startsWith($syslog,"syslog") ) { continue; }
+    $file = $fixPaths['syslogPath']."/".$syslog;
+    if ( ! is_file($file) ) { continue; }
+    $output = [];
+    exec("grep -a -h -o -E 'kernel: (\[ *[0-9.]+\] )?x86/amd: Previous system reset reason \[0x[0-9a-fA-F]{1,8}\]' ".escapeshellarg($file)." 2>/dev/null | tail -n 1",$output);
+    if ( $output && preg_match("/\[0x([0-9a-f]+)\]/i",end($output),$match) ) {
+      $value = hexdec($match[1]);
+    }
+  }
+  # all ones: the register could not be read (kernel 6.16 logs that value too)
+  if ( $value === null || $value === 0xffffffff ) { return; }
+
+  # A reset or power-off someone asked for (power button, reset button, reboot, ACPI, remote).  Some kernels and boards keep old
+  # reason bits, so a fault next to one of these can be from an earlier reset: say nothing then
+  foreach ([1,2,4,16,17,18,19,20,21,22,26] as $bit) {
+    if ( $value & (1 << $bit) ) { return; }
+  }
+
+  # Bits that mean a fault
+  $faults = [
+    0  => ["thermal", "the thermal trip pin was tripped"],
+    9  => ["thermal", "the processor's internal thermal limit was tripped"],
+    23 => ["fault", "an internal processor shutdown event occurred"],
+    24 => ["timer", "the system failed to boot before the failed-boot timer expired"],
+    25 => ["timer", "the hardware watchdog timer expired"],
+    27 => ["fault", "an uncorrected error caused a data fabric sync flood event"],
+    29 => ["fault", "the FCH and MP1 failed the warm reset handshake"],
+    30 => ["fault", "a parity error occurred"],
+    31 => ["fault", "a software sync flood event occurred"],
+  ];
+  $found = [];
+  $kinds = [];
+  foreach ($faults as $bit => $fault) {
+    if ( $value & (1 << $bit) ) {
+      $found[] = $fault[1];
+      $kinds[$fault[0]] = true;
+    }
+  }
+  if ( ! $found ) { return; }
+
+  $advice = "";
+  if ( isset($kinds["thermal"]) ) {
+    $advice .= "Check the processor cooler is seated and its fan runs, the case airflow, and dust. ";
+  }
+  if ( isset($kinds["timer"]) ) {
+    $advice .= "A timer reset the system because it stopped responding. The cause can be software as well as hardware, so also think of what was running or had just been changed. ";
+  }
+  if ( isset($kinds["fault"]) ) {
+    $advice .= "This does not say which part caused it: the processor or its memory controller, the RAM, the board's power delivery or the power supply. A Machine Check Events warning in this list, if there is one, can tell more. Common first steps: update the BIOS (it carries AMD's AGESA firmware) and load its defaults, run the RAM at its default speed (XMP/DOCP/EXPO off), set Power Supply Idle Control to Typical Current Idle, then run several passes of Memtest86+. If the resets continue, test one DIMM at a time, then the power supply. ";
+  }
+  addWarning("<b>AMD processor</b> reports that the last reset before this boot was caused by a fault",
+    "At boot the processor reported why the system last reset: <b>".implode("</b>; <b>",$found)."</b> (reset status ".sprintf("0x%08x",$value)."). ".
+    "It did not report a reboot, a shutdown or a button press. ".
+    $advice.
+    "If it happens again, send the syslog to a <a href='https://docs.unraid.net/go/syslog-server/' target='_blank'>remote syslog server</a>, so that the lines before the reset are kept. The message normally goes away after the next reboot.",
+    "https://forums.unraid.net/topic/46802-faq-for-unraid-v6/page/2/#findComment-819173");
 }
 ?>
