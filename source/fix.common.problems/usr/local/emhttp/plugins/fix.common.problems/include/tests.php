@@ -2192,7 +2192,7 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
     $it = new RecursiveIteratorIterator(new RecursiveDirectoryIterator("/boot",FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::SELF_FIRST,RecursiveIteratorIterator::CATCH_GET_CHILD);
     foreach ($it as $path => $info) {
       $rel = substr($path,strlen("/boot/"));
-      $update = preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins/[^/]+\.plg|config/plugins/[^/]+/.*\.(txz|tgz|plg))$#",$rel);
+      $update = preg_match("#^(bz[a-z]+(\.sha256)?|previous/.*|config/plugins(-nextboot)?/[^/]+\.plg|config/plugins(-nextboot)?/[^/]+/.*\.(txz|tgz|plg))$#",$rel);   # plugins-nextboot: where "plugin download" stages an update for the next boot
       if ( ++$seen > 50000 && ! $update ) continue;   # the folder names come from the first 50,000 entries; after that only a possible update file is still looked at
       try {   # an entry can be gone by the time it is looked at (an update replaces files while the scan runs): skip it and go on
         if ( $info->isLink() ) continue;
