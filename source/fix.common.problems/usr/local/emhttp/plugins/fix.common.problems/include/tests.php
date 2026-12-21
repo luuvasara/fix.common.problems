@@ -1863,7 +1863,7 @@ function flashWriteRate($maxPerDay=2000,$minWindow=3600,$minWrites=500) {
 
   $stateFile = $fixPaths['tempFiles']."/flashWriteRate.json";
   $previous = @json_decode(@file_get_contents($stateFile),true);
-  $usable = is_array($previous) && ($previous['boot'] ?? "") === $sample['boot'] && ($previous['disk'] ?? "") === $disk && isset($previous['time'],$previous['sectors']) && $previous['time'] <= $now && ($previous['writes'] ?? PHP_INT_MAX) <= $sample['writes'];
+  $usable = is_array($previous) && ($previous['boot'] ?? "") === $sample['boot'] && ($previous['disk'] ?? "") === $disk && isset($previous['time'],$previous['sectors']) && $previous['time'] <= $now && ($previous['writes'] ?? PHP_INT_MAX) <= $sample['writes'] && $previous['sectors'] <= $sample['sectors'];
   if ( ! $usable ) {
     @file_put_contents($stateFile,json_encode($sample));   # first scan of this boot: the next scan measures from here
     return;
