@@ -1143,26 +1143,102 @@ function outOfMemory() {
 function mceCheck() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
-  $output = exec("cat /var/log/syslog | grep -i 'Machine check events logged'");
+  exec("LC_ALL=C grep -aE ' kernel: (\[[ 0-9.]+\] )?(mce: )?\[Hardware Error\]: ' /var/log/syslog",$kernel);
+  $reports = preg_grep('/Machine check events logged/i',$kernel);
   if ( is_file($fixPaths['MCEacknowledge']) ) {
     return;
   }
-  if ($output) {
-    if ( exec("cat /var/log/syslog | grep -i 'failed to prefill DIMM database from DMI data'") )
-      return;
-    if ( is_file("/usr/sbin/mcelog") ) {
-      addError("<b>Machine Check Events</b> detected on your server",addButton("Acknowledge Error","acknowledgeMCE(this.id);")."Your server has detected hardware errors.  The output of mcelog has been logged.  Post your diagnostics and ask for assistance on the Unraid forums","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098725");
-      $filename = randomFile("/tmp");
-      exec("mcelog > $filename 2>&1",$mcelog);
-      $mcelog = explode("\n",file_get_contents($filename));
-      foreach ($mcelog as $line) {
-        logger($line);
-      }
-    } else {
-      addError("<b>Machine Check Events</b> detected on your server",addButton("Acknowledge Error","acknowledgeMCE(this.id);")."Your server has detected hardware errors.  You should install mcelog via the NerdPack plugin, post your diagnostics and ask for assistance on the Unraid forums.  The output of mcelog (if installed) has been logged","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098725");
-      logger("mcelog not installed");
+  if ( ! $reports ) {
+    return;
+  }
+  if ( exec("cat /var/log/syslog | grep -i 'failed to prefill DIMM database from DMI data'") )
+    return;
+
+  # On AMD the kernel logs the details of an event itself: a line with the severity or "CPU 1: Machine Check", then the rest
+  $details = array();
+  $states = array();
+  foreach (array_diff_key($kernel,$reports) as $line) {
+    $line = substr($line,strpos($line,"[Hardware Error]: ") + 18);
+    if ( preg_match('/^((System Fatal|Uncorrected|Deferred|Corrected)\b.* error|CPU \d+: Machine Check)/',$line) ) {
+      $details = array();
+    }
+    $details[] = $line;
+    if ( preg_match('/(?:_STATUS\[.*\]: 0x|Bank \d+: )([0-9a-f]{16})/i',$line,$match) ) {
+      $states[] = $match[1];
     }
   }
+
+  # On Intel mcelog has them.  It does not support AMD processors from family 16 on, and Unraid does not start it there either.
+  # Its daemon takes the events and writes them to /var/log/mcelog.  Without the daemon, running mcelog takes them: keep them in the
+  # same file, because they can be read only once and the next scan needs them too
+  $mcelog = false;
+  if ( is_file("/usr/sbin/mcelog") ) {
+    exec("/usr/sbin/mcelog --is-cpu-supported >/dev/null 2>&1",$unused,$exitCode);
+    $mcelog = $exitCode === 0;
+  }
+  if ( $mcelog && ! $states ) {
+    $start = "Hardware event. This is not a software error.";
+    exec("/usr/sbin/mcelog 2>/dev/null >> /var/log/mcelog");
+    $output = (string)shell_exec("tail -c 65536 /var/log/mcelog");
+    exec("LC_ALL=C grep -aoE '^STATUS [0-9a-f]{16}' /var/log/mcelog",$states);
+    $events = array_slice(explode($start,$output),1);
+    if ( $events ) {
+      $details = explode("\n",$start.rtrim(end($events)));
+    }
+    # The diagnostics hold the syslog and not /var/log/mcelog, so log each event there, once
+    exec("LC_ALL=C grep -aoE '(TIME [0-9]+ |STATUS [0-9a-f]{16} ).*' /var/log/syslog",$logged);
+    foreach (array_slice($events,-20) as $event) {
+      $lines = explode("\n",$start.rtrim($event));
+      $key = preg_grep('/^(TIME|STATUS) /',$lines);
+      if ( ! $key || array_diff($key,$logged) ) {
+        foreach ($lines as $line) {
+          logger($line);
+        }
+      }
+    }
+  }
+
+  # Bit 61 of the status: not corrected.  Bit 44, on AMD only: deferred
+  $kinds = array("not corrected" => 0, "deferred" => 0, "corrected" => 0);
+  foreach ($states as $state) {
+    $state = substr($state,-16);
+    if ( hexdec($state[0]) & 2 ) {
+      $kinds['not corrected']++;
+    } elseif ( ! $mcelog && hexdec($state[4]) & 1 ) {
+      $kinds['deferred']++;
+    } else {
+      $kinds['corrected']++;
+    }
+  }
+
+  $title = "<b>Machine Check Events</b> detected on your server";
+  if ( $kinds['not corrected'] ) {
+    # Its own title, because the ignore list goes by title: ignoring corrected errors does not hide this one
+    $title = "<b>Uncorrected Machine Check Events</b> detected on your server";
+    $text = "<b>The processor reported a hardware error that was not corrected.</b>  Such an error can crash the server or damage data.";
+  } elseif ( $kinds['deferred'] ) {
+    $text = "<b>The processor reported a deferred hardware error.</b>  Linux had to do nothing about it, but does not count it as corrected.";
+  } elseif ( $kinds['corrected'] ) {
+    $text = "<b>The processor reported a hardware error that was corrected.</b>  Linux had to do nothing about it.  If these errors keep coming back, a part may be failing.";
+  } else {
+    $text = "<b>The processor reported a hardware error.</b>  The log does not say which one, or whether it was corrected.";
+    if ( ! is_file("/usr/sbin/mcelog") ) {
+      $text .= "  Unraid 6.10.0 and later include mcelog, which logs the details on Intel processors.";
+    }
+  }
+  $counts = array();
+  foreach (array_filter($kinds) as $kind => $count) {
+    $counts[] = "$count $kind";
+  }
+  $text .= "<br>Events in the log: ".($counts ? implode(", ",$counts) : "at least ".count($reports)).".  Last report: ".substr(end($reports),0,15).".";
+  if ( $details ) {
+    $text .= "  Details of the last event:";
+    foreach (array_slice($details,0,20) as $line) {
+      $text .= "<br>&nbsp;&nbsp;".htmlspecialchars(substr($line,0,200),ENT_QUOTES|ENT_SUBSTITUTE);
+    }
+  }
+  $text .= "<br>An event logged while the server starts can be from before the restart.  Post your diagnostics and ask for assistance on the Unraid forums before you reboot, because a reboot empties the log.";
+  addError($title,addButton("Acknowledge Error","acknowledgeMCE(this.id);").$text,"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098725");
 }
 
 
