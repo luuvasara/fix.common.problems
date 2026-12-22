@@ -1127,13 +1127,58 @@ function uncleanReboot() {
 function outOfMemory() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
-  $output = exec("cat /var/log/syslog | grep -i 'Out of memory'");
-  if ( is_file($fixPaths['OOMacknowledge']) ) {
+  # Only the kernel's own report of a program it ended counts.  A graphics driver or another program can log "Out of memory" as well.
+  # "Kill process" is the wording of older kernels (4.19).
+  exec("LC_ALL=C grep -aE ' kernel: .*[Oo]ut of memory.*: Kill(ed)? process [0-9]' /var/log/syslog",$lines);
+
+  # An acknowledgement covers what happened before it, not what comes after
+  $acknowledged = is_file($fixPaths['OOMacknowledge']) ? filemtime($fixPaths['OOMacknowledge']) : 0;
+  $kills = array();
+  foreach ($lines as $line) {
+    # The name of the program can hold any character, so it is taken up to the figures after it
+    if ( ! preg_match('/^(\w{3} +\d+ [\d:]{8}) \S+ kernel: (?:\[[ \d.]+\] )?(Memory cgroup out|Out) of memory(?: \([^)]*\))?: Kill(?:ed)? process \d+ \((.*?)(?:\)[ ,]+(?:total-vm|UID|score)\b.*)?$/',$line,$match) ) {
+      continue;
+    }
+    if ( $acknowledged ) {
+      # The syslog has no year, so a date still to come is from last year
+      $time = strtotime($match[1]);
+      if ( $time > time() + 86400 ) {
+        $time = strtotime("$match[1] -1 year");
+      }
+      if ( ! $time || $time < $acknowledged ) {
+        continue;
+      }
+    }
+    $kind = $match[2] == "Out" ? "server" : "container";
+    $kills[$kind]['time'] = $match[1];
+    $kills[$kind]['last'] = $match[3];
+    $kills[$kind]['programs'][$match[3]] = ($kills[$kind]['programs'][$match[3]] ?? 0) + 1;
+  }
+  if ( ! $kills ) {
     return;
   }
-  if ($output) {
-    addError("<b>Out Of Memory</b> errors detected on your server",addButton("Acknowledge Error","acknowledgeOOM(this.id);")."Your server has run out of memory, and processes (potentially required) are being killed off.  You should post your diagnostics and ask for assistance on the Unraid forums","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098721");
+
+  $explain = array(
+    "server"    => "<b>The whole server ran out of memory</b>, and Linux ended programs to free some.  That memory is free again, so the dashboard can look normal now.  The program that was ended is not always the one that caused it.  To keep one container from using up the server, set a memory limit for it.  If this happens again, post your diagnostics on the Unraid forums before you reboot.",
+    "container" => "<b>A container reached its own memory limit</b>, and Linux ended a program inside it.  The server itself did not run out of memory.  Raise the memory limit of that container if the app needs more, or find out why the app uses so much."
+  );
+  $action = "";
+  foreach ($explain as $kind => $text) {
+    if ( ! isset($kills[$kind]) ) {
+      continue;
+    }
+    # The names come from the log, so they are escaped
+    arsort($kills[$kind]['programs']);
+    $programs = array();
+    foreach (array_slice($kills[$kind]['programs'],0,5,true) as $program => $count) {
+      $programs[] = htmlspecialchars($program,ENT_QUOTES|ENT_SUBSTITUTE)." ($count)";
+    }
+    $more = count($kills[$kind]['programs']) - count($programs);
+    $action .= "<br>$text<br>Last: <b>".htmlspecialchars($kills[$kind]['last'],ENT_QUOTES|ENT_SUBSTITUTE)."</b>, {$kills[$kind]['time']}.  Programs ended ".($acknowledged ? "since you acknowledged the earlier ones" : "in the current syslog").": ".array_sum($kills[$kind]['programs'])." in total, ".implode(", ",$programs).($more ? " and $more more" : "").".";
   }
+
+  # No name in the title: it is also the key of the ignore list
+  addError(isset($kills['server']) ? "<b>Out Of Memory</b> errors detected on your server" : "<b>Out Of Memory</b> in a container that reached its memory limit",addButton("Acknowledge Error","acknowledgeOOM(this.id);").$action,"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098721");
 }
 
 ###############################
