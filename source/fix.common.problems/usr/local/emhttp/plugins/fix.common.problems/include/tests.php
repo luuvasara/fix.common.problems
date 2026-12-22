@@ -1185,26 +1185,29 @@ function mceCheck() {
     if ( $events ) {
       $details = explode("\n",$start.rtrim(end($events)));
     }
-    # The diagnostics hold the syslog and not /var/log/mcelog, so log each event there, once
-    exec("LC_ALL=C grep -aoE '(TIME [0-9]+ |STATUS [0-9a-f]{16} ).*' /var/log/syslog",$logged);
+    # The diagnostics hold the syslog and not /var/log/mcelog, so log each event there, once.  The first line has a hash of the whole
+    # event, because two different events can have the same time and status
+    exec("LC_ALL=C grep -aoE 'mcelog event [0-9a-f]{32}' /var/log/syslog",$logged);
     foreach (array_slice($events,-20) as $event) {
-      $lines = explode("\n",$start.rtrim($event));
-      $key = preg_grep('/^(TIME|STATUS) /',$lines);
-      if ( ! $key || array_diff($key,$logged) ) {
-        foreach ($lines as $line) {
+      $event = $start.rtrim($event);
+      $id = "mcelog event ".md5($event);
+      if ( ! in_array($id,$logged) ) {
+        $logged[] = $id;
+        foreach (array_merge(array($id),explode("\n",$event)) as $line) {
           logger($line);
         }
       }
     }
   }
 
-  # Bit 61 of the status: not corrected.  Bit 44, on AMD only: deferred
+  # Bit 61 of the status: not corrected.  Bit 44: deferred on AMD (and Hygon), part of the count of corrected errors on Intel
+  $amd = preg_match('/^vendor_id\s*:\s*(AuthenticAMD|HygonGenuine)/m',(string)@file_get_contents($fixPaths['cpuinfo']));
   $kinds = array("not corrected" => 0, "deferred" => 0, "corrected" => 0);
   foreach ($states as $state) {
     $state = substr($state,-16);
     if ( hexdec($state[0]) & 2 ) {
       $kinds['not corrected']++;
-    } elseif ( ! $mcelog && hexdec($state[4]) & 1 ) {
+    } elseif ( $amd && hexdec($state[4]) & 1 ) {
       $kinds['deferred']++;
     } else {
       $kinds['corrected']++;
