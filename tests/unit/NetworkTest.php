@@ -44,8 +44,7 @@ test("checkBonding: modes that need a configured switch",function() {
   reports("warning: Complex bonding mode on eth0","warning: Complex bonding mode on eth1","warning: Complex bonding mode on eth2");
 });
 
-# "0" counts as empty in the condition, although 0 is in the list of complex modes
-knownBug("checkBonding: balance-rr (mode 0) needs a configured switch",'with "0"',function() {
+test("checkBonding: balance-rr (mode 0) needs a configured switch",function() {
   forEachCase(["2","0"],function($mode) {
     nics(["eth0"=>nic(["BONDING"=>"yes","BONDING_MODE"=>$mode])]);
     checkBonding();
@@ -77,8 +76,8 @@ test("getNetwork4: nothing without an address or netmask",function() {
   same(null,getNetwork4([]));
 });
 
-# the list of netmasks has only the ones of the settings page; DHCP can give any other one
-knownBug("getNetwork4: a netmask from DHCP that the settings page does not offer",['got      "0.0.0.0"','Undefined array key "255.240.0.0"'],function() {
+# DHCP can give a netmask that the settings page does not offer
+test("getNetwork4: a netmask from DHCP that the settings page does not offer",function() {
   same("172.16.0.0",getNetwork4(nic(address("172.20.1.5","255.240.0.0"))));
 });
 
@@ -270,6 +269,7 @@ test("testTLD: an unraid.net certificate is out of date",function() {
 function dockerOptions($options,$addresses) {
   Server::ini("/boot/config/docker.cfg",["DOCKER_ENABLED"=>"yes","DOCKER_OPTS"=>$options]);
   $GLOBALS['addresses'] = $addresses;
+  foreach ( $addresses as $name => $address ) Server::folder("/sys/class/net/$name");
 }
 
 test("testDockerOptsIp: no options, or options without --ip",function() {
@@ -296,10 +296,22 @@ test("testDockerOptsIp: an old address",function() {
   contains("references IP 192.168.1.5, it should probably reference 192.168.1.10",suggestion("Docker Opts IP"));
 });
 
-# with bridging or bonding on, the address belongs to br0 or bond0, and ipaddr("eth0") of the webgui gives an empty text
-knownBug("testDockerOptsIp: the address of the server while bridging is on",'did not expect ["warning: Docker Opts IP issue"]',function() {
+# with bridging or bonding on, the address belongs to br0 or bond0, and not to eth0
+test("testDockerOptsIp: the address of the server while bridging is on",function() {
   nics(["eth0"=>nic(address("192.168.1.10") + ["BRIDGING"=>"yes"])]);
   dockerOptions("--ip=192.168.1.10",["br0"=>"192.168.1.10"]);
+  testDockerOptsIp();
+  reportsNothing();
+});
+
+test("testDockerOptsIp: an address of another server, also with bridging",function() {
+  dockerOptions("--ip=192.168.1.99",["br0"=>"192.168.1.10","eth0"=>""]);
+  testDockerOptsIp();
+  reports("warning: Docker Opts IP issue");
+  contains("192.168.1.10",suggestion("Docker Opts"));
+});
+test("testDockerOptsIp: nothing to compare with",function() {
+  dockerOptions("--ip=192.168.1.99",[]);
   testDockerOptsIp();
   reportsNothing();
 });
@@ -459,8 +471,7 @@ test("TSHostMode: nothing while docker is off",function() {
   reportsNothing();
 });
 
-# the text "false" is compared with == true, which holds for every text except "" and "0"
-knownBug("TSHostMode: Tailscale is off when TailscaleEnabled is false",'did not expect ["error: Docker application app has TailScale',function() {
+test("TSHostMode: Tailscale is off when TailscaleEnabled is false",function() {
   tailscale("app","host","false");
   TSHostMode();
   reportsNothing();

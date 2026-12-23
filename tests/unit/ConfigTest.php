@@ -232,8 +232,8 @@ test("caNotifications: switched on",function() {
   reportsNothing();
 });
 
-# current versions of Community Applications have no setting "notifications", so PHP reports an undefined array key at every scan
-knownBug("caNotifications: Community Applications without that setting",'Undefined array key "notifications"',function() {
+# current versions of Community Applications have no setting "notifications"
+test("caNotifications: Community Applications without that setting",function() {
   Server::ini("/usr/local/emhttp/plugins/community.applications/default.cfg",["updateCheck"=>"yes","dev"=>"no"]);
   installed("community.applications");
   caNotifications();
@@ -407,7 +407,7 @@ test("unknownPluginInstalled: the feed could not be downloaded",function() {
 });
 
 # without a feed the list is empty and has no "applist"
-knownBug("unknownPluginInstalled: no PHP warning without the feed",'Undefined array key "applist"',function() {
+test("unknownPluginInstalled: no PHP warning without the feed",function() {
   unknownPluginInstalled();
   reports("other: Could not perform unknown plugins installed checks");
 });

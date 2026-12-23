@@ -63,12 +63,17 @@ $dockerRunning                   = is_dir("/var/lib/docker/tmp");
 $unRaidVersion                   = unRaidVersion();
 
 
+# The network checks read these as $eth0, $eth1, ...
+foreach ( @my_parse_ini_file("/var/local/emhttp/network.ini",true) ?: [] as $nic => $nicSettings ) {
+	if ( preg_match('/^eth\d$/',$nic) ) $GLOBALS[$nic] = $nicSettings;
+}
+
 $fixSettings = readJsonFile($fixPaths['settings']);
 $ignoreList = readJsonFile($fixPaths['ignoreList']);
 
 if ( ! ($fixSettings['notifications'] ?? "") ) { $fixSettings['notifications'] = "all"; }
 if ( ! ($fixSettings['disableSpinUp'] ?? "") ) { $fixSettings['disableSpinUp'] = "true"; }
-if ( ! ($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
+if ( ! is_numeric($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
 if ( ! ($fixSettings['logIgnored'] ?? "") ) { $fixSettings['logIgnored'] = "yes"; }
 if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerContainerCheck'] = "true"; }
 
@@ -87,7 +92,7 @@ if ( is_file($fixPaths['templates']) ) {
 	download_url($fixPaths['application-feed-last-updated'],$tempFile);
 	$newList = readJsonFile($tempFile);
 	@unlink($tempFile);
-	$downloadFeed = ( ($newList['last_updated_timestamp'] ?: INF) != $updatedTime );
+	$downloadFeed = ( ($newList['last_updated_timestamp'] ?? INF) != $updatedTime );
 } else {
 	$downloadFeed = true;
 }
@@ -257,7 +262,7 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 			}
 		} else {
 			if ( isset($warnings) ) {
-				if ($fixSettings['notifications'] != "errors" ) {
+				if ( ! in_array($fixSettings['notifications'],["errors","disabled"]) ) {
 					notify("Fix Common Problems - {$unRaidSettings['NAME']}","Warnings have been found with your server.({$unRaidSettings['NAME']})","Investigate at Settings / User Utilities / Fix Common Problems",$message,"warning");
 				}
 			}

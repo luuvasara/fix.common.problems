@@ -255,7 +255,9 @@ function checkPluginUpdate($filename) {
       return false;
     }
   }
-  if ( $installedVersion < $upgradeVersion ) {
+  # plugin versions are dates, also with a letter behind them; the one of Unraid has numbers such as 6.12.10
+  $newer = $filename == "unRAIDServer.plg" ? version_compare($installedVersion,$upgradeVersion,"<") : $installedVersion < $upgradeVersion;
+  if ( $newer ) {
     $unRaid = plugin("unRAID","/tmp/plugins/$filename");
     if ( $unRaid === false || version_compare($unRaidVersion,$unRaid,">=") ) {
       return true;
@@ -474,7 +476,7 @@ function readXmlFile($xmlfile) {
   $doc = new DOMDocument();
   $doc->load($xmlfile);
   if ( ! $doc ) { return false; }
-    $o['WebUI']       = $doc->getElementsByTagName( "WebUI" )->item(0)->nodeValue;
+    $o['WebUI']       = $doc->getElementsByTagName( "WebUI" )->item(0)->nodeValue ?? null;
 
   $o['Path']        = $xmlfile;
   $o['Repository']  = stripslashes($doc->getElementsByTagName( "Repository" )->item(0)->nodeValue ?? "");
@@ -490,7 +492,7 @@ function readXmlFile($xmlfile) {
   $o['MinVer']      = $doc->getElementsByTagName( "MinVer" ) ->item(0)->nodeValue ?? null;
   $o['MaxVer']      = $doc->getElementsByTagName( "MaxVer" ) ->item(0)->nodeValue ?? null;
   $o['Overview']    = $doc->getElementsByTagName("Overview")->item(0)->nodeValue ?? null;
-  if ( strlen($o['Overview']) > 0 ) {
+  if ( strlen($o['Overview'] ?? "") > 0 ) {
     $o['Description'] = stripslashes($doc->getElementsByTagName( "Overview" )->item(0)->nodeValue ?? "");
     $o['Description'] = preg_replace('#\[([^\]]*)\]#', '<$1>', $o['Description']);
   } else {
@@ -516,9 +518,9 @@ function readXmlFile($xmlfile) {
   $o['Overview']    = $doc->getElementsByTagName("Overview")->item(0)->nodeValue ?? null;
 
   $o['Announcement'] = $Repo['forum'] ??"";
-  $o['Support']     = ($doc->getElementsByTagName( "Support" )->length ) ? $doc->getElementsByTagName( "Support" )->item(0)->nodeValue : $Repo['forum'];
+  $o['Support']     = ($doc->getElementsByTagName( "Support" )->length ) ? $doc->getElementsByTagName( "Support" )->item(0)->nodeValue : ($Repo['forum'] ?? null);
   $o['Support']     = $o['Support'];
-  $o['IconWeb']     = stripslashes($doc->getElementsByTagName( "Icon" )->item(0)->nodeValue);
+  $o['IconWeb']     = stripslashes($doc->getElementsByTagName( "Icon" )->item(0)->nodeValue ?? "");
   $o['TailscaleEnabled'] = $doc->getElementsByTagName("TailscaleEnabled")->item(0)->nodeValue ?? false;
   $o['Network'] = $doc->getElementsByTagName("Network")->item(0)->nodeValue ?? false;
 

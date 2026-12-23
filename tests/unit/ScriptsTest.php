@@ -15,7 +15,7 @@ test("applyFix: replaces the address and nothing else",function() use ($template
   $xml = simplexml_load_file($template);
   same(["a & b","https://a.b/new%20one.xml","8080"],[(string)$xml->Name,(string)$xml->TemplateURL,(string)$xml->Config]);
 });
-knownBug("applyFix: an address with & is saved as it is",'a=1&amp;b=2',function() use ($template) {   # xml_encode() and SimpleXML both encode it: &amp;amp;
+test("applyFix: an address with & is saved as it is",function() use ($template) {
   Server::file($template,"<Container><TemplateURL>https://old</TemplateURL></Container>");
   applyFix(["cmd"=>"templateURL","template"=>$template,"url"=>"https://a.b/x?a=1&b=2"]);
   same("https://a.b/x?a=1&b=2",(string)simplexml_load_file($template)->TemplateURL);
@@ -59,7 +59,7 @@ test("newperms: every folder except the excluded shares",function() {
   same(["'/mnt/disk1/media'","'/mnt/cache/a <b>'","'/mnt/cache/media'"],array_map(function($c) { return explode("newperms ",$c)[1]; },$done));
   contains("a &lt;b>",$text); lacks("<b>",$text); contains("Finished!",$text);
 });
-knownBug("newperms: leaves files next to the shares alone",'file.txt was changed',function() {   # is_file() gets the path with quotes around it, so it never is one
+test("newperms: leaves files next to the shares alone",function() {
   permissionShares(["excludedPerms"=>""]); Server::file("/mnt/disk1/file.txt","x");
   runScript("scripts/newperms.php"); ok(! ran("file.txt"),"file.txt was changed");
 });
@@ -124,7 +124,7 @@ test("illegalCharacter: each character that Windows does not allow",function() {
   foreach ( ["a\\b","a/b","a:b","a*b","a?b","a\"b","a<b","a>b","a|b"," ","a."] as $name ) same(true,illegalCharacter($name),$name);
   foreach ( ["a",".a","a b","a'b","é&;"] as $name ) same(false,illegalCharacter($name),$name);
 });
-knownBug("illegalCharacter: also as the first character",'got      false',function() {   # strpos() gives 0 there, and 0 != false is not true
+test("illegalCharacter: also as the first character",function() {
   if ( ! function_exists("illegalCharacter") ) extendedTest();
   Server::$phpErrors = [];
   same(true,illegalCharacter("?a"));

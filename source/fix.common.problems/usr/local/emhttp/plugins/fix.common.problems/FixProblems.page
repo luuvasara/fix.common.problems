@@ -389,7 +389,7 @@ Avoid spinning up disks for tests:
 > Will try to avoid certain tests (notably the write check) on disks that Unraid thinks are currently spun down.
 
 Number of allowed invalid logins per day:
-: <input type='number' id='hacksPerDay' min='1' onchange='enableApply();'>
+: <input type='number' id='hacksPerDay' min='0' onchange='enableApply();'>
 
 > This is the number of "grace" invalid logins allowed per day, either via the local console or through SSH / Telnet (ie: you typed your password wrong).  It is used to determine if any hacking attempts are being made on your server.
 
