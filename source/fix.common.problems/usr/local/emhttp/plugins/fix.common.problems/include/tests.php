@@ -2371,7 +2371,11 @@ function checkSameNetwork() {
     if ($network4) {
       if ( isset($networks4[$network4]) ) {
         $othernic=$networks4[$network4];
-        $members = function($nic) { return explode(",",($GLOBALS[$nic]["BONDNICS"] ?? "").",".($GLOBALS[$nic]["BRNICS"] ?? "")); };
+        $members = function($nic) {   # the lists stay in the settings when bonding or bridging is switched off
+          $nic = $GLOBALS[$nic];
+          return array_merge(($nic["BONDING"] ?? "") == "yes" ? explode(",",$nic["BONDNICS"] ?? "") : [],
+                             ($nic["BRIDGING"] ?? "") == "yes" ? explode(",",$nic["BRNICS"] ?? "") : []);
+        };
         if (in_array($othernic,$members($ethi)) || in_array($ethi,$members($othernic))) {
           // both nics are part of the same bond or bridge, is probably ok
         } else {

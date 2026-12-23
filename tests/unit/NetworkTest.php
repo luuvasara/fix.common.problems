@@ -48,13 +48,15 @@ test("checkSameNetwork: a port that is shut down keeps its address in the settin
   reports("error: Multiple NICs on the same IPv4 network");
 });
 test("checkSameNetwork: members of one bond or bridge, whichever has the list",function() {
-  foreach ( ["BONDNICS","BRNICS"] as $list ) foreach ( ["eth0","eth1"] as $owner ) {
+  foreach ( ["BONDING"=>"BONDNICS","BRIDGING"=>"BRNICS"] as $setting => $list ) foreach ( ["eth0","eth1"] as $owner ) foreach ( ["yes","no"] as $on ) {
     $nics = ["eth0"=>nic(["BRNICS"=>""] + address("192.168.1.10")),"eth1"=>nic(["BRNICS"=>""] + address("192.168.1.11"))];
+    $nics[$owner][$setting] = $on;
     $nics[$owner][$list] = "eth0,eth1";
     nics($nics);
+    $GLOBALS['errors'] = [];
     checkSameNetwork();
+    if ( $on == "yes" ) reportsNothing(); else reports("error: Multiple NICs on the same IPv4 network");   # the list is kept when it is switched off
   }
-  reportsNothing();
 });
 
 # ---- checkBonding ----
