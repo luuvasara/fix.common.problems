@@ -85,7 +85,8 @@ function safeHTML($html,$links=true,$buttons=true) {
   static $basic = null, $button = null, $link = null;
 
   if ( ! $basic ) {
-    $basic = '~^(?:</?(?:b|i|em|strong|h2|font|br)>|<font (?:color=\'#?[a-zA-Z0-9]+\'|size=\'[0-9]\')>)$~D';
+    # in a title addError() and the like have changed every ' to &#39;, also in a tag
+    $basic = '~^(?:</?(?:b|i|em|strong|h2|font|br)>|<font (?:color=(\'|&#39;)#?[a-zA-Z0-9]+\1|size=(\'|&#39;)[0-9]\2)>)$~D';
     $link = '~^<a href=([\'"]?)(https?://[^\s\'"<>]+)\1(?: target=([\'"]?)_blank\3)?>$~Di';
     # a string made by jsArg() that starts with $start
     $string = function($start) {
@@ -99,7 +100,7 @@ function safeHTML($html,$links=true,$buttons=true) {
   }
   return preg_replace_callback('~<[^<>]*>|<~',function($match) use ($links,$buttons,$basic,$button,$link) {
     $tag = $match[0];
-    if ( preg_match($basic,$tag) ) return $tag;
+    if ( preg_match($basic,$tag) ) return str_replace("&#39;","'",$tag);
     if ( $links && $tag === "</a>" ) return $tag;
     if ( $buttons && preg_match($button,$tag) ) return $tag;
     if ( $links && preg_match($link,$tag,$url) ) return "<a href='{$url[2]}' target='_blank'>";
