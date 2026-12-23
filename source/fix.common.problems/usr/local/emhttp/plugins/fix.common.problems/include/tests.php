@@ -3232,10 +3232,11 @@ function tmpOwnership() {
 
   # Containers that can write to all of /tmp.  A folder below it (/tmp/plex-transcode) is fine.
   # Mounts, because the Volumes of getDockerContainers() lack what was added with --mount
-  $containers = [];
+  $containers = $list = [];
   if ( $dockerRunning ) {
     $DockerClient = new DockerClient();
-    foreach ($DockerClient->getDockerJSON("/containers/json?all=1") ?: [] as $docker) {
+    $list = $DockerClient->getDockerJSON("/containers/json?all=1") ?: [];
+    foreach ($list as $docker) {
       foreach ($docker['Mounts'] ?? [] as $mount) {
         if ( rtrim($mount['Source'] ?? "","/") !== "/tmp" || ! ($mount['RW'] ?? true) ) { continue; }
         $containers[ltrim($docker['Names'][0] ?? "","/")] = true;
@@ -3254,7 +3255,7 @@ function tmpOwnership() {
     if ( $containers ) {
       $cause = "Likely cause: all of /tmp is mapped to <b>".implode("</b>, <b>",$containers)."</b>. Some containers, Plex among them, take ownership of the whole folder they are given when they start. ".$advice;
     } else {
-      $cause = "The usual cause is a container that is given all of /tmp and takes ownership of it when it starts, or a script. ".($dockerRunning ? "No container is set up like that now. " : "Docker is not running, so the containers were not checked. ");
+      $cause = "The usual cause is a container that is given all of /tmp and takes ownership of it when it starts, or a script. ".( ! $dockerRunning ? "Docker is not running, so the containers were not checked. " : ($list ? "No container is set up like that now. " : "Docker listed no containers, so none were checked. "));
     }
     addWarning("The <b>/tmp</b> folder does not have its normal owner and permissions",
       $now."Unraid and plugins keep working files there, and some plugins refuse to work when the owner is not root. ".$cause.

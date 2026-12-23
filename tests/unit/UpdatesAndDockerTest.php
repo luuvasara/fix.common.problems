@@ -382,6 +382,10 @@ test("tmpOwnership: other permissions, without a container that can have done it
   Server::container("other",["Volumes"=>["/mnt/user/media:/media:rw"]]);
   tmpOwnership();
   contains("No container is set up like that now",end($GLOBALS['warnings'])['suggestion']);
+  Server::$containers = [];   # also what a failed request to Docker gives
+  $GLOBALS['dockerRunning'] = true;
+  tmpOwnership();
+  contains("Docker listed no containers",end($GLOBALS['warnings'])['suggestion']);
 });
 
 # ---- FTPrunning ----
