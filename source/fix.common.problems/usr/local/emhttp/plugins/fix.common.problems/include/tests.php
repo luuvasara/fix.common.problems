@@ -3223,4 +3223,48 @@ function amdResetReason() {
     "If it happens again, send the syslog to a <a href='https://docs.unraid.net/go/syslog-server/' target='_blank'>remote syslog server</a>, so that the lines before the reset are kept. The message normally goes away after the next reboot.",
     "https://forums.unraid.net/topic/46802-faq-for-unraid-v6/page/2/#findComment-819173");
 }
+
+##############################################################################
+# /tmp: its owner and permissions, and containers that use all of it         #
+##############################################################################
+function tmpOwnership() {
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVersion;
+
+  # Containers that can write to all of /tmp.  A folder below it (/tmp/plex-transcode) is fine.
+  # Mounts, because the Volumes of getDockerContainers() lack what was added with --mount
+  $containers = [];
+  if ( $dockerRunning ) {
+    $DockerClient = new DockerClient();
+    foreach ($DockerClient->getDockerJSON("/containers/json?all=1") ?: [] as $docker) {
+      foreach ($docker['Mounts'] ?? [] as $mount) {
+        if ( rtrim($mount['Source'] ?? "","/") !== "/tmp" || ! ($mount['RW'] ?? true) ) { continue; }
+        $containers[ltrim($docker['Names'][0] ?? "","/")] = true;
+      }
+    }
+  }
+  $containers = array_keys($containers);
+  $advice = "Change the host path of that mapping from <b>/tmp</b> to a folder of its own, for example <b>/tmp/plex-transcode</b>, and leave the container path as it is. ";
+
+  clearstatcache();
+  $owner = @fileowner("/tmp");
+  $mode = @fileperms("/tmp");
+  if ( $owner !== false && $mode !== false && ( $owner !== 0 || ($mode & 07777) !== 01777 ) ) {
+    $user = posix_getpwuid($owner);
+    $now = "It now belongs to <b>".($user['name'] ?? "user ID $owner")."</b> with permissions <b>".sprintf("%04o",$mode & 07777)."</b>; normal is <b>root</b> with <b>1777</b>. ";
+    if ( $containers ) {
+      $cause = "Likely cause: all of /tmp is mapped to <b>".implode("</b>, <b>",$containers)."</b>. Some containers, Plex among them, take ownership of the whole folder they are given when they start. ".$advice;
+    } else {
+      $cause = "The usual cause is a container that is given all of /tmp and takes ownership of it when it starts, or a script. ".($dockerRunning ? "No container is set up like that now. " : "Docker is not running, so the containers were not checked. ");
+    }
+    addWarning("The <b>/tmp</b> folder does not have its normal owner and permissions",
+      $now."Unraid and plugins keep working files there, and some plugins refuse to work when the owner is not root. ".$cause.
+      "Then reboot: /tmp is in RAM and is made new at every boot. ".($containers ? addLinkButton("Docker","/Docker") : ""));
+    return;
+  }
+
+  foreach ($containers as $name) {
+    addOther("Docker application <b>$name</b> has all of <b>/tmp</b> mapped to it",
+      "Unraid and plugins keep working files in /tmp. Some containers, Plex among them, take ownership of the whole folder they are given when they start, and plugins can then stop working. ".$advice.addLinkButton("Docker","/Docker"));
+  }
+}
 ?>

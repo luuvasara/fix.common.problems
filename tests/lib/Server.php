@@ -15,6 +15,7 @@ class Server {
   static $templates = [];       # [container name => path of its user template]
   static $templateInfo = [];    # what DockerTemplates::getAllInfo() returns
   static $headers = [];
+  static $owners = [];          # [path => user ID]; 99 for every other path
 
   static function start() {
     self::$root = $GLOBALS['argv'][3]."/".getmypid();
@@ -52,6 +53,8 @@ class Server {
       "mnt/user","mnt/user0","var/log/plugins","var/local/emhttp","var/run","tmp/fix.common.problems","tmp/plugins","etc","proc","root","usr/local/emhttp/state"] as $folder ) {
       self::folder("/$folder");
     }
+    chmod("/tmp",01777);
+    self::$owners = ["/tmp"=>0];
     # the webgui files that the plugin loads; what they define is in fakes.php
     foreach ( ["dynamix/include/Wrappers.php","dynamix.plugin.manager/include/PluginHelpers.php","dynamix.docker.manager/include/DockerClient.php"] as $file ) {
       self::file("/usr/local/emhttp/plugins/$file","<?php\n");

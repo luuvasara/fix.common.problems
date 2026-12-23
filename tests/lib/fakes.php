@@ -28,7 +28,7 @@ function sleep($seconds) { return 0; }
 function header($text) { Server::$headers[] = $text; }
 function posix_getpwuid($id) { return ["name"=>$id == 99 ? "nobody" : "root"]; }
 function posix_getgrgid($id) { return ["name"=>$id == 100 ? "users" : "root"]; }
-function fileowner($path) { return 99; }
+function fileowner($path) { return Server::$owners[$path] ?? 99; }
 function filegroup($path) { return 100; }
 
 function curl_init($url=null) { return (object)["options"=>$url === null ? [] : [CURLOPT_URL=>$url],"code"=>0,"url"=>$url]; }
@@ -53,6 +53,17 @@ function curl_close($curl) {}
 
 class DockerClient {
   function getDockerContainers() { return Server::$containers; }
+  # docker lists every mount of a container in Mounts; those of --mount are not in Volumes
+  function getDockerJSON($url) {
+    return array_map(function($container) {
+      $mounts = $container['Mounts'] ?? [];
+      foreach ( $container['Volumes'] ?? [] as $volume ) {
+        $part = explode(":",$volume);
+        $mounts[] = ["Type"=>"bind","Source"=>$part[0],"Destination"=>$part[1],"RW"=>! in_array("ro",explode(",",$part[2] ?? ""))];
+      }
+      return ["Names"=>["/{$container['Name']}"],"Mounts"=>$mounts];
+    },Server::$containers);
+  }
 }
 class DockerTemplates {
   function getUserTemplate($name) { return Server::$templates[$name] ?? false; }

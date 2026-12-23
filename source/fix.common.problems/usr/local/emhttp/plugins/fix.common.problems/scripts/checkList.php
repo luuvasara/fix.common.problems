@@ -116,6 +116,7 @@ $checkList = "
 * Check for flash drive corruption
 * Check for Date and Time on server being incorrect by significant amount
 * Check for devices that have ASPM enabled although their driver tried to switch it off
+* Check the owner and permissions of /tmp, and for docker applications that have all of /tmp mapped
 </strong>
 ";
 echo Markdown($checkList);

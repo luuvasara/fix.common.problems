@@ -214,7 +214,8 @@ if ( $troubleshooting ?? false) {
 	"syslinuxRoot",
 	"unraidPatchInstalled",
 	"TSHostMode",
-	"amdResetReason"
+	"amdResetReason",
+	"tmpOwnership"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);

@@ -336,6 +336,53 @@ test("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",funct
   });
 });
 
+# ---- tmpOwnership ----
+
+test("tmpOwnership: the normal owner and permissions, and containers that use a folder in /tmp or only read it",function() {
+  tmpOwnership();
+  Server::container("plex",["Volumes"=>["/tmp/plex-transcode:/transcode:rw","/mnt/user/tmp:/tmp:rw","/tmpfs:/x:rw"]]);
+  Server::container("reader",["Volumes"=>["/tmp:/host-tmp:ro","/tmp/:/other:ro,rslave"]]);
+  Server::container("none",["Volumes"=>null]);
+  tmpOwnership();
+  reportsNothing();
+});
+test("tmpOwnership: a container has all of /tmp",function() {
+  forEachCase([["/tmp:/transcode:rw"],["/tmp/:/transcode"],["/tmp:/transcode:rw,slave"],["/tmp:/one:rw","/tmp:/two:rw"]],function($volumes) {
+    Server::$containers = [];
+    Server::container("plex",["Volumes"=>$volumes]);
+    tmpOwnership();
+    reports("other: Docker application plex has all of /tmp mapped to it");
+  });
+});
+test("tmpOwnership: a container has all of /tmp through --mount",function() {
+  Server::container("mount",["Volumes"=>null,"Mounts"=>[["Type"=>"bind","Source"=>"/tmp","Destination"=>"/transcode","RW"=>true]]]);
+  tmpOwnership();
+  reports("other: Docker application mount has all of /tmp mapped to it");
+});
+test("tmpOwnership: another owner, with the container that can have done it",function() {
+  Server::container("plex",["Volumes"=>["/tmp:/transcode:rw"]]);
+  Server::container("other",["Volumes"=>["/mnt/user/media:/media:rw"]]);
+  Server::$owners["/tmp"] = 99;
+  tmpOwnership();
+  reports("warning: The /tmp folder does not have its normal owner and permissions");
+  $text = strip_tags(suggestion("The /tmp folder"));
+  contains("belongs to nobody with permissions 1777",$text);
+  contains("Likely cause: all of /tmp is mapped to plex.",$text);
+});
+test("tmpOwnership: other permissions, without a container that can have done it",function() {
+  forEachCase([0755,0777,01755],function($mode) {
+    chmod("/tmp",$mode);
+    tmpOwnership();
+    reports("warning: The /tmp folder does not have its normal owner and permissions");
+    $text = strip_tags(suggestion("The /tmp folder"));
+    contains(sprintf("root with permissions %04o",$mode),$text);
+    contains("Docker is not running",$text);
+  });
+  Server::container("other",["Volumes"=>["/mnt/user/media:/media:rw"]]);
+  tmpOwnership();
+  contains("No container is set up like that now",end($GLOBALS['warnings'])['suggestion']);
+});
+
 # ---- FTPrunning ----
 
 test("FTPrunning: users are allowed to use the built in FTP server",function() {
