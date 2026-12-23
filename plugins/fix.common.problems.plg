@@ -15,6 +15,7 @@
 <CHANGES>
 ###2026.12.22
 - Security: Names in warnings can no longer run commands when a scan logs them or sends a notification
+- Security: Names in warnings can no longer run scripts when the results are shown
 - Security: Names in warnings can no longer run scripts from the Ignore and Monitor buttons
 - Added: Check for shares set to Copy-on-Write whose btrfs folder has the NOCOW attribute
 - Added: Check for docker applications missing settings that their template now requires
@@ -27,13 +28,12 @@
 - Added: Check for docker applications whose image can no longer be pulled
 - Added: Check for an AMD processor reporting a fault as the reason for the last reset
 - Fixed: Ignoring a warning did not always work if it contained certain characters. Ignore such a warning once more if it comes back
-- Fixed: Typo in the log type message
+- Fixed: Typo in the Machine Check Events message
 - Fixed: Moderator comments and version limits were missed for images written in another way, such as official Docker Hub images
 - Fixed: Two scans at the same time could interfere, and the page could wait forever for a scan that did not finish
 - Fixed: A failed download of the application feed no longer replaces the saved copy
 - Fixed: Shares that use a second pool were reported for files on that pool
 - Fixed: A share that exists only on a pool and has no settings file was reported as array-only
-- Fixed: Names with special characters are shown correctly in the results
 - Fixed: The checks for bonding modes, two network ports on the same network, jumbo frames and the DNS entry of the server did not work
 - Fixed: Missing disks that are emulated, or missing while the array is stopped, were not reported
 - Fixed: The parity check schedule was not reported when it had never been set
@@ -44,7 +44,7 @@
 - Fixed: Docker Safe New Perms no longer changes loose files at the top of a disk
 - Fixed: Various other checks that missed a problem, or reported one that was not there
 - Changed: The settings page uses the standard layout
-- Changed: Scans use the smaller application feed and need much less memory
+- Changed: Scans need much less memory. The full application feed is only read to check the settings of docker templates
 
 ###2026.12.20
 - Fixed: Scans ran out of memory and did not finish due to the size of the application feed
