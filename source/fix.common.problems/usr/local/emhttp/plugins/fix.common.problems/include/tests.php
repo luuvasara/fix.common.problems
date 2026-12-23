@@ -113,12 +113,18 @@ function wrongCachePoolFiles() {
     if ( ! $shareCfg ) continue;
     if ( $shareCfg['shareUseCache'] == "only" || $shareCfg['shareUseCache'] == "prefer" || $shareCfg['shareUseCache'] == "yes" ) {
       $sharePool = $shareCfg['shareCachePool'] ?? "cache";
-      if ( !is_dir("/mnt/$sharePool") ) {
-        addWarning("Share <b>$share</b> references non existent pool <b>$sharePool</b>","If you have renamed a pool this will have to be adjusted in the share's settings".addLinkButton("Share Settings","/Shares/Share?name=$share"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098686");
-        continue;
+      $sharePools = [$sharePool];
+      # Since Unraid 7.0 the secondary storage can be a pool too. "only" means there is no secondary storage.
+      if ( $shareCfg['shareUseCache'] != "only" && ! empty($shareCfg['shareCachePool2']) ) {
+        $sharePools[] = $shareCfg['shareCachePool2'];
       }
+      foreach ( $sharePools as $configuredPool ) {
+        if ( is_dir("/mnt/$configuredPool") ) continue;
+        addWarning("Share <b>$share</b> references non existent pool <b>$configuredPool</b>","If you have renamed a pool this will have to be adjusted in the share's settings".addLinkButton("Share Settings","/Shares/Share?name=$share"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098686");
+      }
+      if ( !is_dir("/mnt/$sharePool") ) continue;
       foreach ( $pools as $pool ) {
-        if ( $pool == $sharePool ) {
+        if ( in_array($pool,$sharePools,true) ) {
           continue;
         }
         if ( is_dir("/mnt/$pool/$share") ) {
