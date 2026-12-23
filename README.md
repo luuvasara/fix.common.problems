@@ -29,6 +29,7 @@ Settings and the ignore list live in `/boot/config/plugins/fix.common.problems/`
 | `.../scripts/checkList.php` | The plain-language list of checks |
 | `source/fix.common.problems/pkg_build.sh` | Builds the package into `archive/` |
 | `archive/` | Released packages |
+| `tests/` | The unit tests. They are not part of the package |
 
 ## Adding a check
 
@@ -36,6 +37,21 @@ Settings and the ignore list live in `/boot/config/plugins/fix.common.problems/`
 2. Add the function name to the `$tests` list in `scripts/scan.php`, and a line describing it to `scripts/checkList.php`.
 3. The plugin supports Unraid 6.7.0 and later (`min` in the `.plg`), so code has to run on the PHP versions those releases ship.
 4. Check changed PHP files with `php -l` on PHP 7.2 (the version Unraid 6.7.0 ships, for example the `php:7.2-cli` Docker image) and on a current PHP: a newer PHP accepts syntax that 7.2 cannot parse. Check changed Bash scripts with `bash -n`; `php -l` passes any file without PHP tags.
+5. Add tests for the check in `tests/unit/`, and run all of them.
+
+## Unit tests
+
+```bash
+php tests/run.php
+php tests/run.php Shares
+```
+
+The second form runs only the test files with that text in their name. The tests need PHP 8 on macOS or Linux, and no Unraid server. They run the plugin's own code against a made-up server in a temporary folder: files, commands, downloads and the time all come from the test.
+
+- `tests/lib/Server.php` sets up the server, for example `Server::share()` or `Server::command()`.
+- `tests/lib/assert.php` has the comparisons, for example `reports("warning: ...")`.
+- A PHP warning or notice in the plugin's code fails the test.
+- `knownBug()` describes how something should work that does not work yet. It does not fail the run. Once the bug is fixed it does, until you change it to `test()`.
 
 ## Licence
 

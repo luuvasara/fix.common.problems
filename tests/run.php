@@ -1,0 +1,44 @@
+<?php
+# Unit tests for Fix Common Problems.   php tests/run.php [part of a file or test name]
+#
+# Each tests/unit/*Test.php runs in its own PHP process, several at a time, against a fake server (see lib/bootstrap.php).
+# Needs PHP 8.0 or later: functions named in disable_functions can only be defined again since then.
+
+if ( PHP_VERSION_ID < 80000 ) { fwrite(STDERR,"The unit tests need PHP 8.0 or later\n"); exit(2); }
+
+$filter = $argv[1] ?? "";
+require __DIR__."/lib/php-options.php";
+
+$files = glob(__DIR__."/unit/*Test.php");
+$byFile = array_values(array_filter($files,function($file) use ($filter) { return $filter !== "" && stripos(basename($file),$filter) !== false; }));
+if ( $byFile ) { $files = $byFile; $filter = ""; }
+
+$queue = $files; $running = []; $passed = $failed = $known = 0; $broken = [];
+while ( $queue || $running ) {
+  while ( $queue && count($running) < 6 ) {
+    $file = array_shift($queue);
+    $out = tmpfile();
+    $process = proc_open(array_merge([PHP_BINARY],fcpTestPhpOptions(),[__DIR__."/lib/run-file.php",$file,$filter]),[0=>["file","/dev/null","r"],1=>$out,2=>$out],$pipes);
+    $running[] = [$file,$process,$out,microtime(true)];
+  }
+  foreach ( $running as $key => [$file,$process,$out,$start] ) {
+    $status = proc_get_status($process);
+    if ( $status['running'] && microtime(true) - $start < 120 ) continue;
+    if ( $status['running'] ) proc_terminate($process,9);
+    rewind($out);
+    $text = stream_get_contents($out);
+    if ( preg_match('/^RESULT (\d+) (\d+) (\d+)$/m',$text,$m) ) {
+      $passed += $m[1]; $failed += $m[2]; $known += $m[3];
+      $text = str_replace($m[0]."\n","",$text);
+    } else {
+      $broken[] = basename($file);
+      $text .= "\n".basename($file).": stopped before the end\n";
+    }
+    if ( trim($text) !== "" ) echo $text;
+    unset($running[$key]);
+  }
+  usleep(20000);
+}
+echo "$passed passed, $failed failed".($known ? ", $known known bugs" : "").($broken ? ", stopped early: ".implode(", ",$broken) : "")."\n";
+if ( ! $passed && ! $failed && ! $known ) echo "No test matches\n";
+exit($failed || $broken || ! $passed ? 1 : 0);
