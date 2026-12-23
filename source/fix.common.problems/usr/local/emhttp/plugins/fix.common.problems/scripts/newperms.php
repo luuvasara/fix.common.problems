@@ -38,7 +38,7 @@ foreach ($disks as $disk) {
     if ( is_file($fullpath) ) {
       continue; 
     }
-    echo "Processing $fullpath\n";
+    echo "Processing ".str_replace("<","&lt;",$fullpath)."\n";      # the log window shows HTML
     
     unset($output);
     exec("/usr/local/emhttp/webGui/scripts/newperms $fullpath");

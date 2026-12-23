@@ -70,16 +70,18 @@ function jsArg($text) {
 }
 
 ###########################################################################
-# HTML of a warning or a log line for the page. Names of shares, files,   #
-# containers and so on are part of it as they are, so only the tags that  #
-# the plugin itself uses stay tags, in exactly the form it writes them.   #
-# Every other < is shown as text.                                         #
-# $links: also allow links to web sites and the buttons made by           #
-# addLinkButton(), addButton() and applyFixButton(). They all have a / or #
-# a fixed text in them that the name of a file cannot have.               #
+# HTML of a warning for the page. Names of shares, files, containers and  #
+# so on are part of it as they are, so only the tags that the plugin      #
+# itself uses stay tags, in exactly the form it writes them. Every other  #
+# < is shown as text.                                                     #
+# $links:   also allow links to web sites                                 #
+# $buttons: also allow the buttons made by addLinkButton(), addButton()   #
+#           and applyFixButton()                                          #
+# Text from the application feed can imitate a button, so it goes through #
+# feedHTML() before it becomes part of a warning.                         #
 ###########################################################################
 
-function safeHTML($html,$links=true) {
+function safeHTML($html,$links=true,$buttons=true) {
   static $basic = null, $button = null, $link = null;
 
   if ( ! $basic ) {
@@ -95,14 +97,25 @@ function safeHTML($html,$links=true) {
       '|id=\'apply_fix\' value=\'Apply Fix\' onclick=\'openBox\('.$string("/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=").',&quot;Docker Application Template URL Fix&quot;,490,430\);\''.
       ')>$~D';
   }
-  return preg_replace_callback('~<[^<>]*>|<~',function($match) use ($links,$basic,$button,$link) {
+  return preg_replace_callback('~<[^<>]*>|<~',function($match) use ($links,$buttons,$basic,$button,$link) {
     $tag = $match[0];
     if ( preg_match($basic,$tag) ) return $tag;
-    if ( $links && ($tag === "</a>" || preg_match($button,$tag)) ) return $tag;
+    if ( $links && $tag === "</a>" ) return $tag;
+    if ( $buttons && preg_match($button,$tag) ) return $tag;
     if ( $links && preg_match($link,$tag,$url) ) return "<a href='{$url[2]}' target='_blank'>";
     if ( $links && $tag === "<a href='' target='_blank'>" ) return "<a>";      # an app without a support link
     return "&lt;".substr($tag,1);
   },(string)$html);
+}
+
+# text from the application feed or the moderation file: links can stay, buttons not
+function feedHTML($text) {
+  return safeHTML(is_array($text) ? "" : $text,true,false);
+}
+
+# a name or an address, shown exactly as it is
+function textHTML($text) {
+  return htmlspecialchars(is_array($text) ? "" : (string)$text,ENT_QUOTES|ENT_SUBSTITUTE);
 }
 
 #############################
@@ -550,7 +563,7 @@ function getAppData() {
         $appData = str_replace("/mnt/$volume/","",$appData);
       }
       $pathinfo = explode("/",$appData);
-      $excludedShares[$pathinfo[0]] = $pathinfo[0]."&nbsp;&nbsp&nbsp;(<i>Found as appdata location</i>)";
+      $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Found as appdata location</i>)";
       
     }
   }  
@@ -562,7 +575,7 @@ function getAppData() {
       $sharename = str_replace("/mnt/$volume/","",$sharename);
     }
     $pathinfo = explode("/",$sharename);
-    $excludedShares[$pathinfo[0]] = $pathinfo[0]. "&nbsp;&nbsp&nbsp;(<i>Default Appdata Storage Location</i>)";
+    $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Default Appdata Storage Location</i>)";
     
   }
   $dockerFolder = ( ($dockerOptions['DOCKER_IMAGE_TYPE'] ?? false) == "folder" ) ? $dockerOptions['DOCKER_IMAGE_FILE'] : false;
@@ -571,7 +584,7 @@ function getAppData() {
       $dockerFolder = str_replace("/mnt/$volume/","",$dockerFolder);
     }
     $pathinfo = explode("/",$dockerFolder);
-    $excludedShares[$pathinfo[0]] = $pathinfo[0]."&nbsp;&nbsp&nbsp;(<i>Docker Folder share</i>)";
+    $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Docker Folder share</i>)";
   
   }
   
@@ -579,7 +592,7 @@ function getAppData() {
     $backupOptions = readJsonFile("/boot/config/plugins/ca.backup/BackupOptions.json");
     $backupDestination = $backupOptions['destinationShare'];
     $backupShare = explode("/",$backupDestination);
-    $excludedShares[$backupShare[0]] = $backupShare[0]."&nbsp;&nbsp&nbsp;(Community Applications Backup Appdata Destination)";
+    $excludedShares[$backupShare[0]] = textHTML($backupShare[0])."&nbsp;&nbsp&nbsp;(Community Applications Backup Appdata Destination)";
   }
 
   return $excludedShares;  
