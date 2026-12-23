@@ -51,10 +51,17 @@ function isArrayStarted() {
 #############################################################
 
 function impliedArrayFilesOnCache() {
-  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
+  global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList, $unRaidVars;
+
+  # Without an array every share is on a pool.  The share settings page uses the same limit
+  if ( is_numeric($unRaidVars['SYS_ARRAY_SLOTS'] ?? "") && $unRaidVars['SYS_ARRAY_SLOTS'] <= 2 ) return;
+
+  # What Unraid itself uses for each share, also for one that was never saved and so has no .cfg file
+  $shareStates = @parse_ini_file($fixPaths['shares.ini'],true) ?: [];
 
   foreach ($shareList as $share) {
     if ( startsWith($share,".") ) { continue; }
+    if ( in_array($shareStates[$share]['useCache'] ?? "",["only","prefer","yes"],true) ) { continue; }
     if ( ! is_file("/boot/config/shares/$share.cfg") ) {
       if ( is_dir("/mnt/cache/$share") ) {
         $shareURL = str_replace(" ","+",$share);
