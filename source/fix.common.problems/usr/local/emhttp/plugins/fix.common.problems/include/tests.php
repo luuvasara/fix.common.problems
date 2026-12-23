@@ -57,7 +57,7 @@ function impliedArrayFilesOnCache() {
   if ( is_numeric($unRaidVars['SYS_ARRAY_SLOTS'] ?? "") && $unRaidVars['SYS_ARRAY_SLOTS'] <= 2 ) return;
 
   # What Unraid itself uses for each share, also for one that was never saved and so has no .cfg file
-  $shareStates = is_file($fixPaths['shares.ini']) ? my_parse_ini_file($fixPaths['shares.ini'],true) : [];
+  $shareStates = @parse_ini_file($fixPaths['shares.ini'],true) ?: [];
 
   foreach ($shareList as $share) {
     if ( startsWith($share,".") ) { continue; }
