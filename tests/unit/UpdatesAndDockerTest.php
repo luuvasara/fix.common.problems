@@ -358,6 +358,7 @@ test("tmpOwnership: a container has all of /tmp through --mount",function() {
   Server::container("mount",["Volumes"=>null,"Mounts"=>[["Type"=>"bind","Source"=>"/tmp","Destination"=>"/transcode","RW"=>true]]]);
   tmpOwnership();
   reports("other: Docker application mount has all of /tmp mapped to it");
+  contains("use -v there instead",strip_tags(suggestion("Docker application")));
 });
 test("tmpOwnership: another owner, with the container that can have done it",function() {
   Server::container("plex",["Volumes"=>["/tmp:/transcode:rw"]]);

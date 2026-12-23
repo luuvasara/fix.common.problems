@@ -3243,7 +3243,7 @@ function tmpOwnership() {
     }
   }
   $containers = array_keys($containers);
-  $advice = "Change the host path of that mapping from <b>/tmp</b> to a folder of its own, for example <b>/tmp/plex-transcode</b>, and leave the container path as it is. ";
+  $advice = "Change the host path of that mapping from <b>/tmp</b> to a folder of its own, for example <b>/tmp/plex-transcode</b>, and leave the container path as it is. If the mapping was added with <b>--mount</b> in Extra Parameters, use <b>-v</b> there instead: it makes the folder when it is missing, also after a reboot. ";
 
   clearstatcache();
   $owner = @fileowner("/tmp");
