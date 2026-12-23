@@ -11,7 +11,7 @@ function test($name,$body) {
   $tests[$name] = $body;
 }
 # A test of what the plugin should do but does not do yet.  It has to fail, with $failure in the message; once it passes, the bug is
-# fixed and this becomes test()
+# fixed and this becomes test().  When PHP reports something too, $failure is an array that also names that
 $bugs = [];
 function knownBug($name,$failure,$body) { global $bugs; test($name,$body); $bugs[$name] = $failure; }
 # ends a test that this computer cannot run
@@ -35,7 +35,11 @@ foreach ( $tests as $name => $body ) {
   } catch (Throwable $e) {
     $why = $e->getMessage();
     if ( isset($bugs[$name]) && ! ($e instanceof FixedBug) ) {
-      if ( strpos($why,$bugs[$name]) !== false ) { $known++; continue; }
+      $php = implode("; ",array_unique(Server::$phpErrors));
+      $in = function($text) { return function($part) use ($text) { return strpos($text,$part) !== false; }; };
+      $texts = (array)$bugs[$name];
+      if ( array_filter($texts,$in("$why\n$php")) == $texts && array_filter($texts,$in($why)) && ( $php === "" || array_filter($texts,$in($php)) ) ) { $known++; continue; }
+      if ( $php !== "" && strpos($why,$php) === false ) $why .= "\nPHP reported: $php";
       $why = "this known bug fails in another way than ".show($bugs[$name])."\n$why";
     }
     $failed++;

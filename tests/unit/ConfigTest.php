@@ -508,11 +508,13 @@ test("corruptFlash: a rootkit in the go file",function() {
 });
 
 # the check looks for /boot/config.key, and the key files are /boot/config/*.key
-knownBug("corruptFlash: a key file that is too large",'got      []',function() {
-  go();
-  Server::file("/boot/config/Pro.key",str_repeat("k",5000));
-  corruptFlash();
-  reports("error: Possible rootkit or malware detected");
+knownBug("corruptFlash: a key file that is too large",'with "key"',function() {
+  forEachCase(["go","key"],function($file) {
+    go($file == "go" ? "/lib64/ld-linux-x86-64.so.2 /boot/config/unraider\n" : "");
+    if ( $file == "key" ) Server::file("/boot/config/Pro.key",str_repeat("k",5000));
+    corruptFlash();
+    reports("error: Possible rootkit or malware detected");
+  });
 });
 
 # ---- checkServerDate ----

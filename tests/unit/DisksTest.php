@@ -88,16 +88,20 @@ test("missingDisksPresent: a slot that has a disk but no device",function() {
   reports("error: disk1 (WDC_WD80EFAX-disk1) is missing","error: disk2 (WDC_WD80EFAX-disk2) is missing");
 });
 # id is the device that is there now, so it is empty for a missing disk; the webgui takes the name of the missing one from idSb
-knownBug("missingDisksPresent: a missing disk that is emulated",'got      []',function() {
-  disksIni(["disk1"=>["status"=>"DISK_NP_DSBL","id"=>"","device"=>""]]);
-  missingDisksPresent();
-  reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
+knownBug("missingDisksPresent: a missing disk that is emulated",'with ""',function() {
+  forEachCase(["WDC_WD80EFAX-disk1",""],function($id) {
+    disksIni(["disk1"=>["status"=>"DISK_NP_DSBL","id"=>$id,"device"=>""]]);
+    missingDisksPresent();
+    reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
+  });
 });
 # the same, and the status DISK_NP_MISSING, which the webgui shows as "Missing", is not in the condition
-knownBug("missingDisksPresent: a missing disk while the array is stopped",'got      []',function() {
-  disksIni(["disk1"=>["status"=>"DISK_NP_MISSING","id"=>"","device"=>""]]);
-  missingDisksPresent();
-  reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
+knownBug("missingDisksPresent: a missing disk while the array is stopped",'with ["DISK_NP_MISSING",""]',function() {
+  forEachCase([["DISK_NP","WDC_WD80EFAX-disk1"],["DISK_NP_MISSING",""]],function($disk) {
+    disksIni(["disk1"=>["status"=>$disk[0],"id"=>$disk[1],"device"=>""]]);
+    missingDisksPresent();
+    reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
+  });
 });
 test("readErrorsPresent: one read error is enough",function() {
   disksIni(["parity"=>["type"=>"Parity","numErrors"=>"1"],"disk1"=>["numErrors"=>"128"],"disk2"=>[]]);
@@ -201,9 +205,12 @@ test("scheduledParityChecks: a warning when the schedule is off",function() {
   reports("warning: Scheduled Parity Checks are not enabled");
 });
 # mode is "0" in the webgui's default.cfg, which counts until the scheduler page is saved; the check only reads the saved file
-knownBug("scheduledParityChecks: a warning when the schedule was never set",'got      []',function() {
-  Server::ini("/usr/local/emhttp/plugins/dynamix/default.cfg",["parity"=>["mode"=>"0","hour"=>"0 0"]]);
-  Server::ini("/boot/config/plugins/dynamix/dynamix.cfg",["display"=>["theme"=>"white"]]);
-  scheduledParityChecks();
-  reports("warning: Scheduled Parity Checks are not enabled");
+knownBug("scheduledParityChecks: a warning when the schedule was never set",'with "never saved"',function() {
+  $off = ["parity"=>["mode"=>"0","hour"=>"0 0"]];
+  Server::ini("/usr/local/emhttp/plugins/dynamix/default.cfg",$off);
+  forEachCase(["saved","never saved"],function($schedule) use ($off) {
+    Server::ini("/boot/config/plugins/dynamix/dynamix.cfg",["display"=>["theme"=>"white"]] + ($schedule == "saved" ? $off : []));
+    scheduledParityChecks();
+    reports("warning: Scheduled Parity Checks are not enabled");
+  });
 });

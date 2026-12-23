@@ -49,3 +49,12 @@ function suggestion($part) {
 }
 
 function ran($part) { return (bool)array_filter(Server::$ran,function($command) use ($part) { return strpos($command,$part) !== false; }); }
+
+# Runs the same for each case, with empty lists every time.  The message of a failure starts with: with "the case".
+# For knownBug(): first a case that works, so that a mistake in the test cannot pass for the bug
+function forEachCase($cases,$body) {
+  foreach ( $cases as $case ) {
+    foreach ( ["errors","warnings","otherWarnings","ignored"] as $list ) unset($GLOBALS[$list]);
+    try { $body($case); } catch (Exception $e) { throw new Exception("with ".show($case)."\n".$e->getMessage(),0,$e); }
+  }
+}

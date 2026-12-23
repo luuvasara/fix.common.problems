@@ -163,10 +163,12 @@ test("reiserCache: any disk with ReiserFS since 6.11",function() {
   }
 });
 # only "reiserfs" is compared; an encrypted disk has "luks:reiserfs"
-knownBug("reiserCache: an encrypted disk with ReiserFS",'got      []',function() {
-  Server::disks(["disk1"=>["fsType"=>"luks:reiserfs"]]);
-  reiserCache();
-  reports("error: on disk1");
+knownBug("reiserCache: an encrypted disk with ReiserFS",'with "luks:reiserfs"',function() {
+  forEachCase(["reiserfs","luks:reiserfs"],function($type) {
+    Server::disks(["disk1"=>["fsType"=>$type]]);
+    reiserCache();
+    reports("error: on disk1");
+  });
 });
 
 # ---- SSDcacheNoTrim ----
@@ -255,13 +257,16 @@ test("moverLogging: switched off, not set, or no pool to move from",function() {
   reportsNothing();
 });
 # the check stops when there is no /mnt/cache
-knownBug("moverLogging: with a pool that is not named cache",'got      []',function() {
-  Server::disks(["fast"=>["type"=>"Cache"]]);
-  Server::file("/boot/config/pools/fast.cfg");
-  Server::folder("/mnt/fast");
+knownBug("moverLogging: with a pool that is not named cache",'with "fast"',function() {
   Server::ini("/boot/config/share.cfg",["shareMoverLogging"=>"yes"]);
-  moverLogging();
-  reports("other: Mover logging is enabled");
+  forEachCase(["cache","fast"],function($pool) {
+    Server::disks([$pool=>["type"=>"Cache"]]);
+    Server::file("/boot/config/pools/$pool.cfg");
+    Server::folder("/mnt/$pool");
+    moverLogging();
+    reports("other: Mover logging is enabled");
+    rmdir("/mnt/$pool");
+  });
 });
 
 # ---- phpWarnings ----

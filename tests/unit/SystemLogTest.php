@@ -284,11 +284,13 @@ test("breadTest: not when the flash remount plugin is installed",function() {
   reportsNothing();
 });
 # the check takes the flash drive to be sda
-knownBug("breadTest: a flash drive that is not sda",'got      []',function() {
-  Server::disks(["flash"=>["device"=>"sdb","type"=>"Flash","fsType"=>"vfat"]]);
-  logLines(str_replace("sda1","sdb1",BREAD));
-  breadTest();
-  reports("error: Directory Bread Errors found");
+knownBug("breadTest: a flash drive that is not sda",'with "sdb"',function() {
+  forEachCase(["sda","sdb"],function($device) {
+    Server::disks(["flash"=>["device"=>$device,"type"=>"Flash","fsType"=>"vfat"]]);
+    logLines(str_replace("sda1","{$device}1",BREAD));
+    breadTest();
+    reports("error: Directory Bread Errors found");
+  });
 });
 test("logline: gives the lines of a log file one by one",function() {
   Server::file("/var/log/syslog.1","one\n\ntwo");

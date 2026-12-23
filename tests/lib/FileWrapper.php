@@ -16,9 +16,9 @@ class FileWrapper {
     return $path;
   }
 
-  # without . and ..
+  # without ., .. and //
   private static function plain($path) {
-    if ( ! preg_match('~(^|/)\.\.?(/|$)~',$path) ) return $path;
+    if ( ! preg_match('~(^|/)\.\.?(/|$)|//~',$path) ) return $path;
     if ( $path === "" || $path[0] !== "/" ) return $path;
     $parts = [];
     foreach ( explode("/",$path) as $part ) {

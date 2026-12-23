@@ -166,14 +166,14 @@ test("checkWebUI: no feed, docker is off, or the author gave no address",functio
   reportsNothing();
 });
 # getAllInfo() has false as the template of such a container, and that is read as if it were one
-knownBug("checkWebUI: a container without a saved template is not compared",'did not expect ["warning: Docker application app does not have the same webUI',function() {
+knownBug("checkWebUI: a container without a saved template is not compared",['did not expect ["warning: Docker application app does not have the same webUI','Trying to access array offset on false'],function() {
   app("app",null);
   Server::feed([feedApp("app")]);
   checkWebUI();
   reportsNothing();
 });
 # many apps in the feed have no 'WebUI' at all; only an empty one that became an array is expected
-knownBug("checkWebUI: an app without a web page in the feed is not compared",'did not expect ["warning: Docker application app does not have the same webUI',function() {
+knownBug("checkWebUI: an app without a web page in the feed is not compared",['did not expect ["warning: Docker application app does not have the same webUI','Undefined array key "WebUI"'],function() {
   $app = feedApp("app");
   unset($app['WebUI']);
   app("app",["WebUI"=>"http://192.168.1.5:8080/"]);
@@ -454,18 +454,23 @@ test("isolatedCPUdockerCollision: nothing is isolated, before 6.6, or without do
   reportsNothing();
 });
 # the newline at the end of /proc/cmdline becomes part of the last CPU number
-knownBug("isolatedCPUdockerCollision: isolcpus is the last option",'got      []',function() {
-  Server::file("/proc/cmdline","BOOT_IMAGE=/bzimage initrd=/bzroot isolcpus=2,3\n");
+knownBug("isolatedCPUdockerCollision: isolcpus is the last option",'with ""',function() {
   pinned("app","2,3");
-  isolatedCPUdockerCollision();
-  reports("error: Docker Application app has multiple CPUs");
+  forEachCase([" initrd=/bzroot",""],function($after) {
+    Server::file("/proc/cmdline","BOOT_IMAGE=/bzimage isolcpus=2,3$after\n");
+    isolatedCPUdockerCollision();
+    reports("error: Docker Application app has multiple CPUs");
+  });
 });
 # the CPUs of the container are only split at commas; --cpuset-cpus=2-3 in Extra Parameters gives a range
-knownBug("isolatedCPUdockerCollision: a container that is pinned to a range",'got      []',function() {
+knownBug("isolatedCPUdockerCollision: a container that is pinned to a range",'with "2-3"',function() {
   isolated("isolcpus=2,3");
-  pinned("app","2-3");
-  isolatedCPUdockerCollision();
-  reports("error: Docker Application app has multiple CPUs");
+  forEachCase(["2,3","2-3"],function($cpus) {
+    Server::$containers = [];
+    pinned("app",$cpus);
+    isolatedCPUdockerCollision();
+    reports("error: Docker Application app has multiple CPUs");
+  });
 });
 
 # ---- testXML ----

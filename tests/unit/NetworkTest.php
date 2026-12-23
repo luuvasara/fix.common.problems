@@ -28,9 +28,11 @@ test("getNics: lists the interfaces that are configured",function() {
 });
 
 # scan.php never reads network.ini, and the webgui files it loads do not set $eth0 either: checkBonding, checkSameNetwork and jumboFrames see no interface
-knownBug("getNics: finds the interfaces of network.ini in a scan",'got      []',function() {
-  nics(["eth0"=>nic(),"eth1"=>nic()],false);
-  same(["eth0","eth1"],getNics());
+knownBug("getNics: finds the interfaces of network.ini in a scan",'with "in a scan"',function() {
+  forEachCase(["with global variables","in a scan"],function($where) {
+    nics(["eth0"=>nic(),"eth1"=>nic()],$where != "in a scan");
+    same(["eth0","eth1"],getNics());
+  });
 });
 
 # ---- checkBonding ----
@@ -51,10 +53,12 @@ test("checkBonding: modes that need a configured switch",function() {
 });
 
 # "0" counts as empty in the condition, although 0 is in the list of complex modes
-knownBug("checkBonding: balance-rr (mode 0) needs a configured switch",'got      []',function() {
-  nics(["eth0"=>nic(["BONDING"=>"yes","BONDING_MODE"=>"0"])]);
-  checkBonding();
-  reports("warning: Complex bonding mode on eth0");
+knownBug("checkBonding: balance-rr (mode 0) needs a configured switch",'with "0"',function() {
+  forEachCase(["2","0"],function($mode) {
+    nics(["eth0"=>nic(["BONDING"=>"yes","BONDING_MODE"=>$mode])]);
+    checkBonding();
+    reports("warning: Complex bonding mode on eth0");
+  });
 });
 
 test("checkBonding: the mode does not matter while bonding is off",function() {
@@ -82,7 +86,7 @@ test("getNetwork4: nothing without an address or netmask",function() {
 });
 
 # the list of netmasks has only the ones of the settings page; DHCP can give any other one
-knownBug("getNetwork4: a netmask from DHCP that the settings page does not offer",'got      "0.0.0.0"',function() {
+knownBug("getNetwork4: a netmask from DHCP that the settings page does not offer",['got      "0.0.0.0"','Undefined array key "255.240.0.0"'],function() {
   same("172.16.0.0",getNetwork4(nic(address("172.20.1.5","255.240.0.0"))));
 });
 
@@ -208,11 +212,13 @@ test("testTLD: no DNS check while eth0 has no address",function() {
 });
 
 # same cause as at getNics: $eth0 is not set in a scan, so the address of the server is unknown and the DNS is never judged
-knownBug("testTLD: checks the DNS entry in a scan",'got      []',function() {
-  tower(["LOCAL_TLD"=>"home"]);
-  nics(["eth0"=>nic(address("192.168.1.10"))],false);
-  testTLD();
-  reports("warning: Missing DNS entry for host");
+knownBug("testTLD: checks the DNS entry in a scan",['with "in a scan"','Trying to access array offset on null'],function() {
+  forEachCase(["with global variables","in a scan"],function($where) {
+    tower(["LOCAL_TLD"=>"home"]);
+    nics(["eth0"=>nic(address("192.168.1.10"))],$where != "in a scan");
+    testTLD();
+    reports("warning: Missing DNS entry for host");
+  });
 });
 
 test("testTLD: nothing before 6.9.0",function() {

@@ -136,13 +136,15 @@ test("pluginsUpToDate: other files and folders next to the plugins are not plugi
   reportsNothing();
 });
 # checkPluginUpdate() compares the versions as text, where "6.12.10" comes before "6.12.9"
-knownBug("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.9",'got      []',function() {
-  $GLOBALS['unRaidVersion'] = "6.12.9";
-  Server::ini("/etc/unraid-version",["version"=>"6.12.9"]);
-  Server::plugin("unRAIDServer.plg",["version"=>"6.12.9"]);
-  Server::plugin("unRAIDServer.plg",["version"=>"6.12.10"],"/tmp/plugins");
-  pluginsUpToDate();
-  reports("warning: Unraid OS not up to date");
+knownBug("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.8",'with "6.12.10"',function() {
+  $GLOBALS['unRaidVersion'] = "6.12.8";
+  Server::ini("/etc/unraid-version",["version"=>"6.12.8"]);
+  Server::plugin("unRAIDServer.plg",["version"=>"6.12.8"]);
+  forEachCase(["6.12.9","6.12.10"],function($new) {
+    Server::plugin("unRAIDServer.plg",["version"=>$new],"/tmp/plugins");
+    pluginsUpToDate();
+    reports("warning: Unraid OS not up to date");
+  });
 });
 
 # ---- dockerUpToDate ----
@@ -312,10 +314,13 @@ knownBug("UDmountedSlaveMode: no PHP warning for a volume without options",'Unde
   reports("warning: Docker application disk has volumes");
 });
 # the condition has a / after /mnt/disks but not after /mnt/remotes
-knownBug("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",'got      []',function() {
-  Server::container("disk",["Volumes"=>["/mnt/disks:/disks:rw"]]);
-  UDmountedSlaveMode();
-  reports("warning: Docker application disk has volumes");
+knownBug("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",'with "/mnt/disks"',function() {
+  forEachCase(["/mnt/disks/usb","/mnt/disks"],function($path) {
+    Server::$containers = [];
+    Server::container("disk",["Volumes"=>["$path:/disks:rw"]]);
+    UDmountedSlaveMode();
+    reports("warning: Docker application disk has volumes");
+  });
 });
 
 # ---- FTPrunning ----

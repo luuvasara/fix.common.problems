@@ -64,4 +64,4 @@ while ( $queue || $running ) {
 }
 echo "$passed passed, $failed failed".($known ? ", $known known bugs" : "").($skipped ? ", $skipped skipped" : "").($broken ? ", not complete: ".implode(", ",$broken) : "")."\n";
 if ( ! $passed && ! $failed && ! $known && ! $skipped && ! $broken ) echo "No test matches\n";
-exit($failed || $broken || ! $passed ? 1 : 0);
+exit($failed || $broken || ! ($passed + $known + $skipped) ? 1 : 0);

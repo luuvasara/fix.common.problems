@@ -335,8 +335,10 @@ test("illegalShareName: usual names are fine",function() {
   reportsNothing();
 });
 # strpos() gives 0 for the first character, and the comparison with false takes that as not found
-knownBug("illegalShareName: an illegal character at the start of the name",'got      []',function() {
-  $GLOBALS['shareList'] = ["?media",":media"];
-  illegalShareName();
-  reports("error: Share ?media contains the ? character","error: Share :media contains the : character");
+knownBug("illegalShareName: an illegal character at the start of the name",'with "?media"',function() {
+  forEachCase(["my?media","?media"],function($name) {
+    $GLOBALS['shareList'] = [$name];
+    illegalShareName();
+    reports("error: Share $name contains the ? character");
+  });
 });
