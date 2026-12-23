@@ -351,7 +351,7 @@ function showCredits() {
 
 </script>
 <style>
-#excludedFoldersList{display:block;width:305px;max-width:100%;height:150px;overflow-y:auto;margin:6px 0;}
+#excludedFoldersList{display:block;width:305px;max-width:100%;max-height:150px;overflow-y:auto;margin:6px 0;}
 </style>
 <link type="text/css" rel="stylesheet" href="/webGui/styles/jquery.filetree.css">
 <a style='float:right;cursor:pointer' onclick='showCredits();'>Credits</a>
@@ -389,7 +389,7 @@ Avoid spinning up disks for tests:
 > Will try to avoid certain tests (notably the write check) on disks that Unraid thinks are currently spun down.
 
 Number of allowed invalid logins per day:
-: <input type='number' id='hacksPerDay' min='0' onchange='enableApply();'>
+: <input type='number' id='hacksPerDay' min='1' onchange='enableApply();'>
 
 > This is the number of "grace" invalid logins allowed per day, either via the local console or through SSH / Telnet (ie: you typed your password wrong).  It is used to determine if any hacking attempts are being made on your server.
 
@@ -412,7 +412,7 @@ Check if Docker containers have updates:
 Permission fix excluded on:
 : <input type='text' id='excludedPerms' oninput='enableApply();'>
 
-> Shares that Docker Safe New Perms leaves alone, separated by commas without spaces.  Docker appdata folders and the CA backup destination are always excluded.
+> Shares that Docker Safe New Perms leaves alone, separated by commas, with no space after a comma.  "Exclude Selected" replaces this list with the shares ticked below.  The default appdata share and a Docker folder share are excluded automatically.  The appdata shares of your containers are too, but only while Docker is running.
 
 &nbsp;
 : <span id='excludedFoldersList'></span><span class='inline-block'><input type='button' value='Exclude Selected' onclick='excludeSelected();'></span>
@@ -437,7 +437,9 @@ Permission fix excluded on:
 <b>For assistance with the plugin, including requests for additional checks, false positives, etc please post <a href='https://forums.unraid.net/topic/47266-plugin-ca-fix-common-problems/' target='_blank'>HERE</a></b>
 </center>
 
+<div markdown="1">
 > <center><a href='https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=7M7CBCVU732XG' target='_blank'><img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif"></a></center>
+</div>
 
 <div class="adsitem"></div>
 <script>
