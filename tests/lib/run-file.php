@@ -10,13 +10,18 @@ function test($name,$body) {
   if ( isset($tests[$name]) ) throw new Exception("two tests are named $name");
   $tests[$name] = $body;
 }
-# A test of what the plugin should do but does not do yet.  It has to fail; once it passes, the bug is fixed and this becomes test()
+# A test of what the plugin should do but does not do yet.  It has to fail, with $failure in the message; once it passes, the bug is
+# fixed and this becomes test()
 $bugs = [];
-function knownBug($name,$body) { global $bugs; test($name,$body); $bugs[$name] = true; }
+function knownBug($name,$failure,$body) { global $bugs; test($name,$body); $bugs[$name] = $failure; }
+# ends a test that this computer cannot run
+class Skipped extends Exception {}
+function skip($why) { throw new Skipped($why); }
 
 require $file;
 
-$passed = $failed = $known = 0;
+$passed = $failed = $known = $skipped = 0;
+if ( Server::$phpErrors ) { $failed++; echo "FAIL ".basename($file)."  while it was loaded\n     PHP reported: ".implode("; ",array_unique(Server::$phpErrors))."\n"; }
 foreach ( $tests as $name => $body ) {
   if ( $filter !== "" && stripos($name,$filter) === false ) continue;
   Server::reset();
@@ -25,15 +30,21 @@ foreach ( $tests as $name => $body ) {
     if ( Server::$phpErrors ) throw new Exception("PHP reported: ".implode("; ",array_unique(Server::$phpErrors)));
     if ( isset($bugs[$name]) ) throw new FixedBug("this passes now: change knownBug() to test()");
     $passed++;
+  } catch (Skipped $e) {
+    $skipped++;
   } catch (Throwable $e) {
-    if ( isset($bugs[$name]) && ! ($e instanceof FixedBug) ) { $known++; continue; }
+    $why = $e->getMessage();
+    if ( isset($bugs[$name]) && ! ($e instanceof FixedBug) ) {
+      if ( strpos($why,$bugs[$name]) !== false ) { $known++; continue; }
+      $why = "this known bug fails in another way than ".show($bugs[$name])."\n$why";
+    }
     $failed++;
     $at = "";
     foreach ( array_merge([["file"=>$e->getFile(),"line"=>$e->getLine()]],$e->getTrace()) as $step ) {
       if ( ($step['file'] ?? "") === $file ) { $at = ":".$step['line']; break; }
     }
-    echo "FAIL ".basename($file)."$at  $name\n     ".str_replace("\n","\n     ",$e->getMessage())."\n";
+    echo "FAIL ".basename($file)."$at  $name\n     ".str_replace("\n","\n     ",$why)."\n";
   }
 }
 Server::remove();
-echo "RESULT $passed $failed $known\n";
+echo "RESULT $passed $failed $known $skipped ".count($tests)."\n";

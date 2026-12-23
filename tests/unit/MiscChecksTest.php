@@ -44,7 +44,7 @@ test("cacheFloorTests: an unknown unit, also without a cache",function() {
   reports("error: An improper suffix xb was use");
 });
 # the unit is made lower case, and then not found in "100GB" to be removed
-knownBug("cacheFloorTests: a unit in capitals gives no PHP warning",function() {
+knownBug("cacheFloorTests: a unit in capitals gives no PHP warning",'A non-numeric value encountered',function() {
   cacheFloor("100GB",2e11);
   reportsNothing();
 });
@@ -163,7 +163,7 @@ test("reiserCache: any disk with ReiserFS since 6.11",function() {
   }
 });
 # only "reiserfs" is compared; an encrypted disk has "luks:reiserfs"
-knownBug("reiserCache: an encrypted disk with ReiserFS",function() {
+knownBug("reiserCache: an encrypted disk with ReiserFS",'got      []',function() {
   Server::disks(["disk1"=>["fsType"=>"luks:reiserfs"]]);
   reiserCache();
   reports("error: on disk1");
@@ -255,7 +255,7 @@ test("moverLogging: switched off, not set, or no pool to move from",function() {
   reportsNothing();
 });
 # the check stops when there is no /mnt/cache
-knownBug("moverLogging: with a pool that is not named cache",function() {
+knownBug("moverLogging: with a pool that is not named cache",'got      []',function() {
   Server::disks(["fast"=>["type"=>"Cache"]]);
   Server::file("/boot/config/pools/fast.cfg");
   Server::folder("/mnt/fast");
@@ -331,7 +331,7 @@ test("writeCacheDisabled: a sleeping drive is only asked when the user allows th
 # ---- templateURLMissing: here and not in TemplatesTest.php, because PHP can run it only once per process ----
 
 # 'applist' is read without a test whether it is there
-knownBug("templateURLMissing: the application feed was not downloaded",function() {
+knownBug("templateURLMissing: the application feed was not downloaded",'Undefined array key "applist"',function() {
   $GLOBALS['dockerRunning'] = true;
   templateURLMissing();
   reports("other: Could not perform");

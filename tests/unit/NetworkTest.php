@@ -28,7 +28,7 @@ test("getNics: lists the interfaces that are configured",function() {
 });
 
 # scan.php never reads network.ini, and the webgui files it loads do not set $eth0 either: checkBonding, checkSameNetwork and jumboFrames see no interface
-knownBug("getNics: finds the interfaces of network.ini in a scan",function() {
+knownBug("getNics: finds the interfaces of network.ini in a scan",'got      []',function() {
   nics(["eth0"=>nic(),"eth1"=>nic()],false);
   same(["eth0","eth1"],getNics());
 });
@@ -51,7 +51,7 @@ test("checkBonding: modes that need a configured switch",function() {
 });
 
 # "0" counts as empty in the condition, although 0 is in the list of complex modes
-knownBug("checkBonding: balance-rr (mode 0) needs a configured switch",function() {
+knownBug("checkBonding: balance-rr (mode 0) needs a configured switch",'got      []',function() {
   nics(["eth0"=>nic(["BONDING"=>"yes","BONDING_MODE"=>"0"])]);
   checkBonding();
   reports("warning: Complex bonding mode on eth0");
@@ -82,7 +82,7 @@ test("getNetwork4: nothing without an address or netmask",function() {
 });
 
 # the list of netmasks has only the ones of the settings page; DHCP can give any other one
-knownBug("getNetwork4: a netmask from DHCP that the settings page does not offer",function() {
+knownBug("getNetwork4: a netmask from DHCP that the settings page does not offer",'got      "0.0.0.0"',function() {
   same("172.16.0.0",getNetwork4(nic(address("172.20.1.5","255.240.0.0"))));
 });
 
@@ -208,7 +208,7 @@ test("testTLD: no DNS check while eth0 has no address",function() {
 });
 
 # same cause as at getNics: $eth0 is not set in a scan, so the address of the server is unknown and the DNS is never judged
-knownBug("testTLD: checks the DNS entry in a scan",function() {
+knownBug("testTLD: checks the DNS entry in a scan",'got      []',function() {
   tower(["LOCAL_TLD"=>"home"]);
   nics(["eth0"=>nic(address("192.168.1.10"))],false);
   testTLD();
@@ -309,7 +309,7 @@ test("testDockerOptsIp: an old address",function() {
 });
 
 # with bridging or bonding on, the address belongs to br0 or bond0, and ipaddr("eth0") of the webgui gives an empty text
-knownBug("testDockerOptsIp: the address of the server while bridging is on",function() {
+knownBug("testDockerOptsIp: the address of the server while bridging is on",'did not expect ["warning: Docker Opts IP issue"]',function() {
   nics(["eth0"=>nic(address("192.168.1.10") + ["BRIDGING"=>"yes"])]);
   dockerOptions("--ip=192.168.1.10",["br0"=>"192.168.1.10"]);
   testDockerOptsIp();
@@ -472,7 +472,7 @@ test("TSHostMode: nothing while docker is off",function() {
 });
 
 # the text "false" is compared with == true, which holds for every text except "" and "0"
-knownBug("TSHostMode: Tailscale is off when TailscaleEnabled is false",function() {
+knownBug("TSHostMode: Tailscale is off when TailscaleEnabled is false",'did not expect ["error: Docker application app has TailScale',function() {
   tailscale("app","host","false");
   TSHostMode();
   reportsNothing();

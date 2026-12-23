@@ -242,8 +242,8 @@ test("readXmlFile: a docker template",function() {
   foreach ( ["Name"=>"Plex","Repository"=>"plexinc/pms-docker:latest","Author"=>"plexinc","WebUI"=>"http://[IP]:[PORT:32400]","Support"=>"https://a.b","MinVer"=>"7.0.0","MaxVer"=>null,"Network"=>"host","TailscaleEnabled"=>"true","Description"=>"Text"] as $key => $value ) same($value,$o[$key],$key);
 });
 test("readXmlFile: false for a missing file",function() { same(false,readXmlFile("/boot/none.xml")); });
-knownBug("readXmlFile: a template without WebUI, Support and Icon gives no PHP warnings",function() {   # these three are read without checking that they are there
-  Server::file("/boot/t.xml","<Container><Name>a</Name><Repository>a/b</Repository></Container>");
+knownBug("readXmlFile: a template without WebUI, Support and Icon gives no PHP warnings",'Attempt to read property "nodeValue" on null',function() {   # these three are read without checking that they are there
+  Server::file("/boot/t.xml","<Container><Name>a</Name><Repository>a/b</Repository><Overview>x</Overview></Container>");
   same("a",readXmlFile("/boot/t.xml")['Name']);
 });
 test("removeXMLtags: takes the brackets off tags, in every level",function() {

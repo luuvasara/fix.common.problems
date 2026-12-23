@@ -17,15 +17,16 @@ class Server {
   static $headers = [];
 
   static function start() {
-    self::$root = realpath(sys_get_temp_dir())."/fcp-test-".getmypid();
+    self::$root = $GLOBALS['argv'][3]."/".getmypid();
     mkdir(self::$root);
     register_shutdown_function([self::class,"remove"]);
     FileWrapper::on();
+    foreach ( ["http","https","ftp","ftps"] as $scheme ) if ( in_array($scheme,stream_get_wrappers()) ) stream_wrapper_unregister($scheme);
     self::reset();
   }
 
   static function remove() {
-    if ( self::$root === "" || strpos(basename(self::$root),"fcp-test-") !== 0 ) return;
+    if ( self::$root === "" || strpos(self::$root,"/fcp-test-") === false ) return;
     FileWrapper::off();
     self::delete(self::$root);
     self::$root = "";
@@ -45,7 +46,7 @@ class Server {
     foreach ( array_diff(scandir(self::$root),[".",".."]) as $name ) self::delete(self::$root."/$name");
     FileWrapper::on();
     self::$phpErrors = self::$ownFiles = self::$commands = self::$ran = self::$urls = self::$fetched = self::$space = self::$dns = [];
-    self::$containers = self::$templates = self::$templateInfo = self::$headers = [];
+    self::$containers = self::$templates = self::$templateInfo = self::$headers = FileWrapper::$broken = [];
     self::$now = 1790000000;    # Mon 21 Sep 2026 14:13:20 UTC
     foreach ( ["boot/config/shares","boot/config/plugins/fix.common.problems","boot/config/plugins/dockerMan/templates-user","boot/config/pools",
       "mnt/user","mnt/user0","var/log/plugins","var/local/emhttp","var/run","tmp/fix.common.problems","tmp/plugins","etc","proc","root","usr/local/emhttp/state"] as $folder ) {
@@ -74,6 +75,9 @@ class Server {
     self::folder(dirname($path));
     file_put_contents($path,$text);
   }
+
+  # a folder that is there but cannot be written to, also not by root
+  static function broken($path) { self::folder($path); FileWrapper::$broken[] = $path; }
 
   static function json($path,$data) { self::file($path,json_encode($data)); }
 
@@ -144,15 +148,27 @@ class Server {
       return is_callable($answer) && ! is_array($answer) ? $answer($command) : $answer;
     }
     # plain reads of files give what the file holds
-    if ( preg_match('~^cat ([^ |]+)( \| grep .*)?$~',$command,$m) ) return self::shell($command,$m[1]);
+    if ( preg_match('~^(cat|grep) ~',$command) ) return self::shell($command);
     if ( preg_match('~^mkdir -p ([^ ]+)$~',$command,$m) ) { self::folder($m[1]); return [[],0]; }
     return [[],0];
   }
 
-  # runs a "cat FILE | grep ..." with the real tools, on the file of the fake server
-  private static function shell($command,$file) {
-    $command = str_replace($file,escapeshellarg(FileWrapper::real($file)),$command);
-    $process = proc_open(["/bin/sh","-c","{ ".$command."; } 2>/dev/null"],[1=>["pipe","w"]],$pipes);
+  # Runs cat and grep, also with "| grep ..." or "| tail ..." behind it, with the real tools, on the files of the fake server.  Each word is given
+  # to the shell in quotes, so nothing in it can do anything else
+  static function shell($command) {
+    $command = preg_replace('~ 2>\s*/dev/null~',"",$command);
+    $word = '(?:\'[^\']*\'|"[^"$`\\\\]*"|[^\s\'"$`\\\\|&;<>()*?\[\]{}\x7e#!]+)';
+    if ( ! preg_match("~^(cat|grep)( +$word)+( *\\| *(grep|tail)( +$word)+)*$~",$command) ) throw new Exception("lib/Server.php does not run this: $command");
+    $parts = [];
+    preg_match_all("~\\||$word~",$command,$words);
+    foreach ( $words[0] as $text ) {
+      if ( $text === "|" ) { $parts[] = "|"; continue; }
+      if ( $text[0] === "'" || $text[0] === '"' ) $text = substr($text,1,-1);
+      if ( $text !== "" && $text[0] === "/" ) $text = FileWrapper::real($text);
+      $parts[] = escapeshellarg($text);
+    }
+    $process = proc_open(["/bin/sh","-c","{ ".implode(" ",$parts)."; } 2>/dev/null"],[0=>["pipe","r"],1=>["pipe","w"]],$pipes);
+    fclose($pipes[0]);
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     $code = proc_close($process);

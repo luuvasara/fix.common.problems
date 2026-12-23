@@ -135,6 +135,23 @@ test("staleScrubBalanceSchedules: a file with another job, or a path that is no 
   reportsNothing();
 });
 
+test("staleScrubBalanceSchedules: the file system of disks.ini counts before the one of the pool's settings, unless it is auto",function() {
+  arrayState("STOPPED");
+  Server::disks(["fast"=>["type"=>"Cache","fsType"=>"btrfs"],"tank"=>["type"=>"Cache","fsType"=>"auto"]]);
+  foreach ( ["fast","tank"] as $pool ) {
+    Server::ini("/boot/config/pools/$pool.cfg",["diskFsType"=>"zfs"]);
+    schedule("scrub_$pool","btrfs_scrub","/mnt/$pool");
+  }
+  staleScrubBalanceSchedules();
+  reports("warning: schedule for tank no longer");
+});
+test("staleScrubBalanceSchedules: only array disks and pools can have a schedule",function() {
+  arrayState();
+  Server::disks(["disk1"=>[],"parity"=>["type"=>"Parity","fsType"=>""]]);
+  schedule("scrub_parity","btrfs_scrub","/mnt/parity");
+  staleScrubBalanceSchedules();
+  reports("warning: schedule for parity no longer");
+});
 test("staleScrubBalanceSchedules: nothing to compare with",function() {
   schedule("scrub_gone","btrfs_scrub","/mnt/gone");
   staleScrubBalanceSchedules();
@@ -216,7 +233,7 @@ test("caNotifications: switched on",function() {
 });
 
 # current versions of Community Applications have no setting "notifications", so PHP reports an undefined array key at every scan
-knownBug("caNotifications: Community Applications without that setting",function() {
+knownBug("caNotifications: Community Applications without that setting",'Undefined array key "notifications"',function() {
   Server::ini("/usr/local/emhttp/plugins/community.applications/default.cfg",["updateCheck"=>"yes","dev"=>"no"]);
   installed("community.applications");
   caNotifications();
@@ -390,7 +407,7 @@ test("unknownPluginInstalled: the feed could not be downloaded",function() {
 });
 
 # without a feed the list is empty and has no "applist"
-knownBug("unknownPluginInstalled: no PHP warning without the feed",function() {
+knownBug("unknownPluginInstalled: no PHP warning without the feed",'Undefined array key "applist"',function() {
   unknownPluginInstalled();
   reports("other: Could not perform unknown plugins installed checks");
 });
@@ -491,7 +508,7 @@ test("corruptFlash: a rootkit in the go file",function() {
 });
 
 # the check looks for /boot/config.key, and the key files are /boot/config/*.key
-knownBug("corruptFlash: a key file that is too large",function() {
+knownBug("corruptFlash: a key file that is too large",'got      []',function() {
   go();
   Server::file("/boot/config/Pro.key",str_repeat("k",5000));
   corruptFlash();
@@ -521,10 +538,7 @@ function resetReason($status,$file="syslog",$before="") {
   Server::command("Previous system reset reason",function($command) use ($file) {
     $path = "/var/log/$file";
     if ( strpos($command,"'$path'") === false ) return [[],0];
-    $process = proc_open(["/bin/sh","-c",str_replace($path,FileWrapper::real($path),$command)],[1=>["pipe","w"]],$pipes);
-    $output = trim(stream_get_contents($pipes[1]));
-    fclose($pipes[1]);
-    return [$output === "" ? [] : explode("\n",$output),proc_close($process)];
+    return Server::shell($command);
   });
 }
 define("FAULT","warning: AMD processor reports that the last reset before this boot was caused by a fault");

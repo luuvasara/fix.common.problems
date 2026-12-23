@@ -2,7 +2,7 @@
 # The fake server that the tests run on.
 #
 # The plugin's code is used as it is.  Its paths (/boot, /mnt, /var, ...) are sent to a temporary folder by a replacement for
-# PHP's file:// handler, and commands, downloads, the clock and so on go to lib/fakes.php.  Nothing reaches the real system.
+# PHP's file:// handler, and commands, downloads, the clock and so on go to lib/fakes.php.  A write anywhere else is refused, also to the plugin's source.
 
 define("REPO",dirname(__DIR__,2));
 define("PLUGIN","/usr/local/emhttp/plugins/fix.common.problems");

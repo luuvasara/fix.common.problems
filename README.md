@@ -46,12 +46,12 @@ php tests/run.php
 php tests/run.php Shares
 ```
 
-The second form runs only the test files with that text in their name. The tests need PHP 8 on macOS or Linux, and no Unraid server. They run the plugin's own code against a made-up server in a temporary folder: files, commands, downloads and the time all come from the test.
+The second form runs only the test files with that text in their name. The tests need PHP 8 with the extensions curl, dom, simplexml, tokenizer, posix and ctype, and no Unraid server. So far they have only been run on macOS with PHP 8.5. They run the plugin's own code against a made-up server in a temporary folder: files, commands, downloads and the time all come from the test.
 
 - `tests/lib/Server.php` sets up the server, for example `Server::share()` or `Server::command()`.
 - `tests/lib/assert.php` has the comparisons, for example `reports("warning: ...")`.
-- A PHP warning or notice in the plugin's code fails the test.
-- `knownBug()` describes how something should work that does not work yet. It does not fail the run. Once the bug is fixed it does, until you change it to `test()`.
+- A PHP warning or notice in the plugin's code fails the test. The exception is undefined keys and variables in `scripts/extendedTest.php`.
+- `knownBug()` describes how something should work that does not work yet, and names the text its failure has to contain. It does not fail the run. Once the bug is fixed it does, until you change it to `test()`.
 
 ## Licence
 

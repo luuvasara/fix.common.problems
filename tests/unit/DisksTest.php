@@ -14,7 +14,7 @@ function df($path,$percent) {
   Server::command('~^df '.$path.'$~',["Filesystem     1K-blocks   Used Available Use% Mounted on","tmpfs             131072  12345    118727  $percent% $path"]);
 }
 # a place in /mnt that is there but cannot be written to, also for root
-function readOnlyDrive($drive) { symlink("/nonexistent/fcp-test",Server::$root."/mnt/$drive"); }
+function readOnlyDrive($drive) { Server::broken("/mnt/$drive"); }
 function filesOn($folder) { return array_values(array_diff(scandir($folder),[".",".."])); }
 
 # ---- writeToDriveTest ----
@@ -88,14 +88,14 @@ test("missingDisksPresent: a slot that has a disk but no device",function() {
   reports("error: disk1 (WDC_WD80EFAX-disk1) is missing","error: disk2 (WDC_WD80EFAX-disk2) is missing");
 });
 # id is the device that is there now, so it is empty for a missing disk; the webgui takes the name of the missing one from idSb
-knownBug("missingDisksPresent: a missing disk that is emulated",function() {
+knownBug("missingDisksPresent: a missing disk that is emulated",'got      []',function() {
   disksIni(["disk1"=>["status"=>"DISK_NP_DSBL","id"=>"","device"=>""]]);
   missingDisksPresent();
   reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
 });
-# the status DISK_NP_MISSING, which the webgui shows as "Missing", is not in the condition
-knownBug("missingDisksPresent: a missing disk while the array is stopped",function() {
-  disksIni(["disk1"=>["status"=>"DISK_NP_MISSING","device"=>""]]);
+# the same, and the status DISK_NP_MISSING, which the webgui shows as "Missing", is not in the condition
+knownBug("missingDisksPresent: a missing disk while the array is stopped",'got      []',function() {
+  disksIni(["disk1"=>["status"=>"DISK_NP_MISSING","id"=>"","device"=>""]]);
   missingDisksPresent();
   reports("error: disk1 (WDC_WD80EFAX-disk1) is missing");
 });
@@ -201,7 +201,7 @@ test("scheduledParityChecks: a warning when the schedule is off",function() {
   reports("warning: Scheduled Parity Checks are not enabled");
 });
 # mode is "0" in the webgui's default.cfg, which counts until the scheduler page is saved; the check only reads the saved file
-knownBug("scheduledParityChecks: a warning when the schedule was never set",function() {
+knownBug("scheduledParityChecks: a warning when the schedule was never set",'got      []',function() {
   Server::ini("/usr/local/emhttp/plugins/dynamix/default.cfg",["parity"=>["mode"=>"0","hour"=>"0 0"]]);
   Server::ini("/boot/config/plugins/dynamix/dynamix.cfg",["display"=>["theme"=>"white"]]);
   scheduledParityChecks();

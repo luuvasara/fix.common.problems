@@ -54,9 +54,9 @@ test("scan: errors only, or a scan from the page, sends no warnings",function() 
   scan(["1"],function() { addError("E","y"); }); ok(! ran("scripts/notify"));
 });
 test("scan: no alert when notifications are disabled",function() { scan([],function() { addError("E","y"); },["notifications"=>"disabled"]); ok(! ran("scripts/notify")); });
-knownBug("scan: no warning either when notifications are disabled",function() {   # the warnings part only looks for "errors"
+knownBug("scan: no warning either when notifications are disabled",'a notification was sent',function() {   # the warnings part only looks for "errors"
   scan([],function() { addWarning("W","y"); },["notifications"=>"disabled"]);
-  ok(! ran("scripts/notify"));
+  ok(! ran("scripts/notify"),"a notification was sent");
 });
 test("scan: an ignored finding is on the ignored list and sends nothing",function() use ($errorsFile) {
   Server::json("/boot/config/plugins/fix.common.problems/ignoreList.json",["W"=>"true"]);
@@ -72,7 +72,7 @@ test("scan: settings that were never saved get their defaults",function() {
   scan([],"",[]);
   same(["all","true",10,"yes","true"],array_map(function($k) { return $GLOBALS['fixSettings'][$k]; },["notifications","disableSpinUp","hacksPerDay","logIgnored","dockerContainerCheck"]));
 });
-knownBug("scan: a login limit of 0 stays 0",function() { scan([],"",["hacksPerDay"=>"0"]); same("0",$GLOBALS['fixSettings']['hacksPerDay']); });   # "0" is taken for not set
+knownBug("scan: a login limit of 0 stays 0",'got      10',function() { scan([],"",["hacksPerDay"=>"0"]); same("0",$GLOBALS['fixSettings']['hacksPerDay']); });   # "0" is taken for not set
 test("scan: the state of the server for the checks",function() {
   Server::ini("/etc/unraid-version",["version"=>"7.1.0"]); Server::folder("/var/lib/docker/tmp"); Server::file("/var/log/plugins/community.applications.plg"); Server::file("/boot/config/plugins/fix.common.problems/developer");
   scan();
@@ -87,6 +87,11 @@ test("scan: only one at a time",function() {
   $ran = false; $check = function() use (&$ran) { $ran = true; };
   same(75,scan(["1"],$check)); same(0,scan([],$check)); same(false,$ran);
   fclose($lock); same(0,scan(["1"],$check)); same(true,$ran);
+});
+test("scan: the log does not mention ignored ones when there are none, or when they are logged",function() {
+  scan([],"",["logIgnored"=>"no"]); ok(! ran("not logged per user settings"));
+  Server::json("/boot/config/plugins/fix.common.problems/ignoreList.json",["W"=>"true"]);
+  scan([],function() { addWarning("W","y"); },["logIgnored"=>"yes"]); ok(! ran("not logged per user settings"));
 });
 test("scan: tells the page how far it is",function() { scan(["1"]); ok(in_array('{"test":"100% scanCheck"}',Server::$fetched,true)); Server::$fetched = []; scan(); ok(! in_array('{"test":"100% scanCheck"}',Server::$fetched,true)); });
 test("scan: the feed is downloaded when there is none or a newer one",function() use ($feedURL,$lastURL) {
@@ -104,7 +109,7 @@ test("scan: a failed or broken download leaves the last good feed",function() us
     same("old",readJsonFile("/tmp/fix.common.problems/templates.json")['applist'][0]['Name']); same(false,is_file("/tmp/fix.common.problems/templates.json.new"));
   }
 });
-knownBug("scan: no PHP warning when the time of the feed cannot be downloaded",function() {   # reads a key of an empty answer
+knownBug("scan: no PHP warning when the time of the feed cannot be downloaded",'Undefined array key "last_updated_timestamp"',function() {   # reads a key of an empty answer
   Server::feed([["Name"=>"old"]],["last_updated_timestamp"=>7]); scan();
 });
 test("scan: the moderation file is always new",function() {

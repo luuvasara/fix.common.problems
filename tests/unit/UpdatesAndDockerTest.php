@@ -136,7 +136,7 @@ test("pluginsUpToDate: other files and folders next to the plugins are not plugi
   reportsNothing();
 });
 # checkPluginUpdate() compares the versions as text, where "6.12.10" comes before "6.12.9"
-knownBug("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.9",function() {
+knownBug("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.9",'got      []',function() {
   $GLOBALS['unRaidVersion'] = "6.12.9";
   Server::ini("/etc/unraid-version",["version"=>"6.12.9"]);
   Server::plugin("unRAIDServer.plg",["version"=>"6.12.9"]);
@@ -300,19 +300,19 @@ test("UDmountedSlaveMode: nothing when docker is off, or before Unraid 6.2",func
   reportsNothing();
 });
 # stripos() gives 0 when the options start with the word
-knownBug("UDmountedSlaveMode: slave as the only option is slave mode",function() {
+knownBug("UDmountedSlaveMode: slave as the only option is slave mode",'did not expect ["warning: Docker application disk has volumes',function() {
   Server::container("disk",["Volumes"=>["/mnt/disks/usb:/usb:slave"]]);
   UDmountedSlaveMode();
   reportsNothing();
 });
 # "docker run -v /mnt/disks/usb:/usb" has no third part
-knownBug("UDmountedSlaveMode: no PHP warning for a volume without options",function() {
+knownBug("UDmountedSlaveMode: no PHP warning for a volume without options",'Undefined array key 2',function() {
   Server::container("disk",["Volumes"=>["/mnt/disks/usb:/usb"]]);
   UDmountedSlaveMode();
   reports("warning: Docker application disk has volumes");
 });
 # the condition has a / after /mnt/disks but not after /mnt/remotes
-knownBug("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",function() {
+knownBug("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",'got      []',function() {
   Server::container("disk",["Volumes"=>["/mnt/disks:/disks:rw"]]);
   UDmountedSlaveMode();
   reports("warning: Docker application disk has volumes");
@@ -372,7 +372,7 @@ test("checkNotifications: email for any level needs an address and a mail server
   }
 });
 # the [ssmtp] section is only there once the SMTP settings are saved
-knownBug("checkNotifications: no PHP warning when the SMTP settings were never saved",function() {
+knownBug("checkNotifications: no PHP warning when the SMTP settings were never saved",'Undefined array key "ssmtp"',function() {
   dynamixCfg(["notify"=>["normal"=>"1","warning"=>"3","alert"=>"3"]]);
   checkNotifications();
   reports("warning: Email selected as a notification destination, but not properly configured");

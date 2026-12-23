@@ -30,7 +30,7 @@ test("outOfMemory: not after it was acknowledged",function() {
   reportsNothing();
 });
 # the search for "out of memory" also finds "Memory cgroup out of memory"
-knownBug("outOfMemory: a container that reaches its own memory limit is not a server without memory",function() {
+knownBug("outOfMemory: a container that reaches its own memory limit is not a server without memory",'did not expect ["error: Out Of Memory',function() {
   logLines("kernel: Memory cgroup out of memory: Killed process 4711 (node) total-vm:1412340kB, anon-rss:520032kB, file-rss:0kB, shmem-rss:0kB, UID:99 pgtables:2200kB oom_score_adj:0");
   outOfMemory();
   reportsNothing();
@@ -93,7 +93,7 @@ test("checkForHack: fewer than the allowed number a day",function() {
   reportsNothing();
 });
 # the day itself is kept in the same list as its lines, and is counted as one of them
-knownBug("checkForHack: exactly the allowed number a day is allowed",function() {
+knownBug("checkForHack: exactly the allowed number a day is allowed",'did not expect ["error: Possible Hack Attempt',function() {
   logLines(failedLogins(10));
   checkForHack();
   reportsNothing();
@@ -104,7 +104,7 @@ test("checkForHack: more than the allowed number a day",function() {
   reports("error: Possible Hack Attempt on Sep 21");
 });
 # same cause as above: one is added
-knownBug("checkForHack: tells the number of failed logins",function() {
+knownBug("checkForHack: tells the number of failed logins",'<b>26</b> invalid login attempts',function() {
   logLines(failedLogins(25));
   checkForHack();
   contains("<b>25</b> invalid login attempts",suggestion("Hack Attempt"));
@@ -164,7 +164,7 @@ test("macvlan: call traces without macvlan, and macvlan without a call trace",fu
   reportsNothing();
 });
 # an error is added for every line that matches
-knownBug("macvlan: several call traces are one error",function() {
+knownBug("macvlan: several call traces are one error",'did not expect ["error: macvlan call traces found","error: macvlan',function() {
   $GLOBALS['unRaidVersion'] = "6.11.5";
   logLines([TRACE,TRACE,TRACE]);
   macvlan();
@@ -189,7 +189,7 @@ test("nobodyCared: nothing in the log",function() {
   ok(! ran("logger"),"something was logged");
 });
 # the line that the plugin logs for this warning has the same words
-knownBug("nobodyCared: the plugin's own line in the log is not counted",function() {
+knownBug("nobodyCared: the plugin's own line in the log is not counted",'did not expect ["warning: irq 16',function() {
   logLines([NOBODY,"root: Fix Common Problems: Warning: irq 16: nobody cared found on your server"]);
   Server::file("/proc/interrupts","           CPU0\n");
   nobodyCared();
@@ -284,7 +284,7 @@ test("breadTest: not when the flash remount plugin is installed",function() {
   reportsNothing();
 });
 # the check takes the flash drive to be sda
-knownBug("breadTest: a flash drive that is not sda",function() {
+knownBug("breadTest: a flash drive that is not sda",'got      []',function() {
   Server::disks(["flash"=>["device"=>"sdb","type"=>"Flash","fsType"=>"vfat"]]);
   logLines(str_replace("sda1","sdb1",BREAD));
   breadTest();
@@ -357,7 +357,7 @@ test("CPUoverheat: also from a log that was rotated",function() {
   reports("warning: CPU Overheating");
 });
 # a warning is added for every log file that has the line
-knownBug("CPUoverheat: is reported once",function() {
+knownBug("CPUoverheat: is reported once",'did not expect ["warning: CPU Overheating"]',function() {
   logLines(HOT);
   logLines(HOT,"syslog.1");
   CPUoverheat();

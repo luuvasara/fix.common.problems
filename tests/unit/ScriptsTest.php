@@ -15,7 +15,7 @@ test("applyFix: replaces the address and nothing else",function() use ($template
   $xml = simplexml_load_file($template);
   same(["a & b","https://a.b/new%20one.xml","8080"],[(string)$xml->Name,(string)$xml->TemplateURL,(string)$xml->Config]);
 });
-knownBug("applyFix: an address with & is saved as it is",function() use ($template) {   # xml_encode() and SimpleXML both encode it: &amp;amp;
+knownBug("applyFix: an address with & is saved as it is",'a=1&amp;b=2',function() use ($template) {   # xml_encode() and SimpleXML both encode it: &amp;amp;
   Server::file($template,"<Container><TemplateURL>https://old</TemplateURL></Container>");
   applyFix(["cmd"=>"templateURL","template"=>$template,"url"=>"https://a.b/x?a=1&b=2"]);
   same("https://a.b/x?a=1&b=2",(string)simplexml_load_file($template)->TemplateURL);
@@ -59,9 +59,9 @@ test("newperms: every folder except the excluded shares",function() {
   same(["'/mnt/disk1/media'","'/mnt/cache/a <b>'","'/mnt/cache/media'"],array_map(function($c) { return explode("newperms ",$c)[1]; },$done));
   contains("a &lt;b>",$text); lacks("<b>",$text); contains("Finished!",$text);
 });
-knownBug("newperms: leaves files next to the shares alone",function() {   # is_file() gets the path with quotes around it, so it never is one
+knownBug("newperms: leaves files next to the shares alone",'file.txt was changed',function() {   # is_file() gets the path with quotes around it, so it never is one
   permissionShares(["excludedPerms"=>""]); Server::file("/mnt/disk1/file.txt","x");
-  runScript("scripts/newperms.php"); ok(! ran("file.txt"));
+  runScript("scripts/newperms.php"); ok(! ran("file.txt"),"file.txt was changed");
 });
 test("newpermissions: lists what is excluded and why",function() {
   permissionShares(["excludedPerms"=>"keep,<i>x</i>"]); $_POST = ["action"=>"showExcluded"];
@@ -97,7 +97,7 @@ test("extendedTest: permissions that keep users out",function() {
 });
 test("extendedTest: names that differ only in case",function() {
   Server::folder("/mnt/user/media/x"); 
-  if ( is_dir("/mnt/user/media/X") ) return;   # this test needs a file system that tells them apart
+  if ( is_dir("/mnt/user/media/X") ) skip("needs a file system that tells x and X apart");
   Server::folder("/mnt/user/media/X"); foreach ( ["media","media/x","media/X"] as $f ) chmod("/mnt/user/$f",0777);
   contains("only differing by the 'case'",extendedTest());
 });
@@ -124,7 +124,7 @@ test("illegalCharacter: each character that Windows does not allow",function() {
   foreach ( ["a\\b","a/b","a:b","a*b","a?b","a\"b","a<b","a>b","a|b"," ","a."] as $name ) same(true,illegalCharacter($name),$name);
   foreach ( ["a",".a","a b","a'b","é&;"] as $name ) same(false,illegalCharacter($name),$name);
 });
-knownBug("illegalCharacter: also as the first character",function() {   # strpos() gives 0 there, and 0 != false is not true
+knownBug("illegalCharacter: also as the first character",'got      false',function() {   # strpos() gives 0 there, and 0 != false is not true
   if ( ! function_exists("illegalCharacter") ) extendedTest();
   Server::$phpErrors = [];
   same(true,illegalCharacter("?a"));
