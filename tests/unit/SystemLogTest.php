@@ -92,8 +92,7 @@ test("checkForHack: fewer than the allowed number a day",function() {
   checkForHack();
   reportsNothing();
 });
-# the day itself is kept in the same list as its lines, and is counted as one of them
-knownBug("checkForHack: exactly the allowed number a day is allowed",'did not expect ["error: Possible Hack Attempt',function() {
+test("checkForHack: exactly the allowed number a day is allowed",function() {
   logLines(failedLogins(10));
   checkForHack();
   reportsNothing();
@@ -103,8 +102,7 @@ test("checkForHack: more than the allowed number a day",function() {
   checkForHack();
   reports("error: Possible Hack Attempt on Sep 21");
 });
-# same cause as above: one is added
-knownBug("checkForHack: tells the number of failed logins",'<b>26</b> invalid login attempts',function() {
+test("checkForHack: tells the number of failed logins",function() {
   logLines(failedLogins(25));
   checkForHack();
   contains("<b>25</b> invalid login attempts",suggestion("Hack Attempt"));
@@ -163,8 +161,7 @@ test("macvlan: call traces without macvlan, and macvlan without a call trace",fu
   macvlan();
   reportsNothing();
 });
-# an error is added for every line that matches
-knownBug("macvlan: several call traces are one error",'did not expect ["error: macvlan call traces found","error: macvlan',function() {
+test("macvlan: several call traces are one error",function() {
   $GLOBALS['unRaidVersion'] = "6.11.5";
   logLines([TRACE,TRACE,TRACE]);
   macvlan();
@@ -283,8 +280,20 @@ test("breadTest: not when the flash remount plugin is installed",function() {
   breadTest();
   reportsNothing();
 });
-# the check takes the flash drive to be sda
-knownBug("breadTest: a flash drive that is not sda",'with "sdb"',function() {
+test("breadTest: a flash drive that came back with another name",function() {
+  Server::disks(["flash"=>["device"=>"sdf","type"=>"Flash","fsType"=>"vfat"]]);
+  Server::file("/proc/mounts","rootfs / rootfs rw 0 0\n/dev/sdc1 /boot vfat rw,noatime 0 0\n");
+  logLines(BREAD);
+  breadTest();
+  reportsNothing();
+  foreach ( ["sdc1","sdf1"] as $partition ) {
+    $GLOBALS['errors'] = [];
+    logLines(str_replace("sda1",$partition,BREAD));
+    breadTest();
+    reports("error: Directory Bread Errors found");
+  }
+});
+test("breadTest: a flash drive that is not sda",function() {
   forEachCase(["sda","sdb"],function($device) {
     Server::disks(["flash"=>["device"=>$device,"type"=>"Flash","fsType"=>"vfat"]]);
     logLines(str_replace("sda1","{$device}1",BREAD));
@@ -358,8 +367,7 @@ test("CPUoverheat: also from a log that was rotated",function() {
   CPUoverheat();
   reports("warning: CPU Overheating");
 });
-# a warning is added for every log file that has the line
-knownBug("CPUoverheat: is reported once",'did not expect ["warning: CPU Overheating"]',function() {
+test("CPUoverheat: is reported once",function() {
   logLines(HOT);
   logLines(HOT,"syslog.1");
   CPUoverheat();

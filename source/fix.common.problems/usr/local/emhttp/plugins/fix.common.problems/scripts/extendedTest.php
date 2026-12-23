@@ -16,15 +16,15 @@ require_once("/usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerCli
 
 
 function illegalCharacter($filename) {
-  if ( strpos($filename, '\\') != false ) { return true; }
-  if ( strpos($filename,"/") != false )   { return true; }
-  if ( strpos($filename,":") != false )   { return true; }
-  if ( strpos($filename,"*") != false )   { return true; }
-  if ( strpos($filename,"?") != false )   { return true; }
-  if ( strpos($filename,'"') != false )   { return true; }
-  if ( strpos($filename,"<") != false )   { return true; }
-  if ( strpos($filename,">") != false )   { return true; }
-  if ( strpos($filename,"|") != false )   { return true; }
+  if ( strpos($filename, '\\') !== false ) { return true; }
+  if ( strpos($filename,"/") !== false )   { return true; }
+  if ( strpos($filename,":") !== false )   { return true; }
+  if ( strpos($filename,"*") !== false )   { return true; }
+  if ( strpos($filename,"?") !== false )   { return true; }
+  if ( strpos($filename,'"') !== false )   { return true; }
+  if ( strpos($filename,"<") !== false )   { return true; }
+  if ( strpos($filename,">") !== false )   { return true; }
+  if ( strpos($filename,"|") !== false )   { return true; }
   if ( trim($filename) == "" )            { return true; }
   if ( substr($filename, -1) == "." )     { return true; }
 

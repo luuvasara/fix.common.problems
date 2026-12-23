@@ -136,8 +136,7 @@ test("pluginNotCompatible: an address that redirects, and one of the CA cache",f
   pluginNotCompatible();
   reports("warning: app.plg Not Compatible","warning: cached.plg Not Compatible");
 });
-# 'applist' is read without a test whether it is there
-knownBug("pluginNotCompatible: the application feed was not downloaded",'Undefined array key "applist"',function() {
+test("pluginNotCompatible: the application feed was not downloaded",function() {
   installed("app");
   pluginNotCompatible();
   reportsNothing();
@@ -396,8 +395,7 @@ test("checkDockerCompatible: docker is off, or CA does not know the image",funct
   checkDockerCompatible();
   reportsNothing();
 });
-# 'applist' is read without a test whether it is there
-knownBug("checkDockerCompatible: the application feed was not downloaded",'Undefined array key "applist"',function() {
+test("checkDockerCompatible: the application feed was not downloaded",function() {
   app("app");
   checkDockerCompatible();
   reportsNothing();
@@ -453,8 +451,7 @@ test("isolatedCPUdockerCollision: nothing is isolated, before 6.6, or without do
   isolatedCPUdockerCollision();
   reportsNothing();
 });
-# the newline at the end of /proc/cmdline becomes part of the last CPU number
-knownBug("isolatedCPUdockerCollision: isolcpus is the last option",'with ""',function() {
+test("isolatedCPUdockerCollision: isolcpus is the last option",function() {
   pinned("app","2,3");
   forEachCase([" initrd=/bzroot",""],function($after) {
     Server::file("/proc/cmdline","BOOT_IMAGE=/bzimage isolcpus=2,3$after\n");
@@ -462,8 +459,8 @@ knownBug("isolatedCPUdockerCollision: isolcpus is the last option",'with ""',fun
     reports("error: Docker Application app has multiple CPUs");
   });
 });
-# the CPUs of the container are only split at commas; --cpuset-cpus=2-3 in Extra Parameters gives a range
-knownBug("isolatedCPUdockerCollision: a container that is pinned to a range",'with "2-3"',function() {
+# --cpuset-cpus=2-3 in Extra Parameters gives a range
+test("isolatedCPUdockerCollision: a container that is pinned to a range",function() {
   isolated("isolcpus=2,3");
   forEachCase(["2,3","2-3"],function($cpus) {
     Server::$containers = [];
@@ -536,8 +533,7 @@ test("updatePluginSupport: the old address of GitHub, and one of the CA cache",f
     reports("other: app Support Updated");
   }
 });
-# 'applist' is read without a test whether it is there
-knownBug("updatePluginSupport: the application feed was not downloaded",'Undefined array key "applist"',function() {
+test("updatePluginSupport: the application feed was not downloaded",function() {
   plg();
   updatePluginSupport();
   reportsNothing();

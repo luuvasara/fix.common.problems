@@ -135,8 +135,23 @@ test("pluginsUpToDate: other files and folders next to the plugins are not plugi
   pluginsUpToDate();
   reportsNothing();
 });
-# checkPluginUpdate() compares the versions as text, where "6.12.10" comes before "6.12.9"
-knownBug("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.8",'with "6.12.10"',function() {
+test("pluginsUpToDate: the final release is newer than its test version, and not the other way round",function() {
+  foreach ( [["7.2.0-rc.1","7.2.0",1],["7.2.0","7.2.0-rc.1",0]] as [$installed,$new,$count] ) {
+    $GLOBALS['unRaidVersion'] = $installed;
+    $GLOBALS['warnings'] = [];
+    Server::ini("/etc/unraid-version",["version"=>$installed]);
+    Server::plugin("unRAIDServer.plg",["version"=>$installed]);
+    Server::plugin("unRAIDServer.plg",["version"=>$new],"/tmp/plugins");
+    pluginsUpToDate();
+    same($count,count($GLOBALS['warnings']),"$installed, $new");
+  }
+});
+test("pluginsUpToDate: an Unraid file that cannot be read is no update",function() {
+  Server::file("/var/log/plugins/unRAIDServer.plg","broken");
+  pluginsUpToDate();
+  reportsNothing();
+});
+test("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.8",function() {
   $GLOBALS['unRaidVersion'] = "6.12.8";
   Server::ini("/etc/unraid-version",["version"=>"6.12.8"]);
   Server::plugin("unRAIDServer.plg",["version"=>"6.12.8"]);
@@ -301,20 +316,18 @@ test("UDmountedSlaveMode: nothing when docker is off, or before Unraid 6.2",func
   UDmountedSlaveMode();
   reportsNothing();
 });
-# stripos() gives 0 when the options start with the word
-knownBug("UDmountedSlaveMode: slave as the only option is slave mode",'did not expect ["warning: Docker application disk has volumes',function() {
+test("UDmountedSlaveMode: slave as the only option is slave mode",function() {
   Server::container("disk",["Volumes"=>["/mnt/disks/usb:/usb:slave"]]);
   UDmountedSlaveMode();
   reportsNothing();
 });
 # "docker run -v /mnt/disks/usb:/usb" has no third part
-knownBug("UDmountedSlaveMode: no PHP warning for a volume without options",'Undefined array key 2',function() {
+test("UDmountedSlaveMode: no PHP warning for a volume without options",function() {
   Server::container("disk",["Volumes"=>["/mnt/disks/usb:/usb"]]);
   UDmountedSlaveMode();
   reports("warning: Docker application disk has volumes");
 });
-# the condition has a / after /mnt/disks but not after /mnt/remotes
-knownBug("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",'with "/mnt/disks"',function() {
+test("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",function() {
   forEachCase(["/mnt/disks/usb","/mnt/disks"],function($path) {
     Server::$containers = [];
     Server::container("disk",["Volumes"=>["$path:/disks:rw"]]);
@@ -377,7 +390,7 @@ test("checkNotifications: email for any level needs an address and a mail server
   }
 });
 # the [ssmtp] section is only there once the SMTP settings are saved
-knownBug("checkNotifications: no PHP warning when the SMTP settings were never saved",'Undefined array key "ssmtp"',function() {
+test("checkNotifications: no PHP warning when the SMTP settings were never saved",function() {
   dynamixCfg(["notify"=>["normal"=>"1","warning"=>"3","alert"=>"3"]]);
   checkNotifications();
   reports("warning: Email selected as a notification destination, but not properly configured");

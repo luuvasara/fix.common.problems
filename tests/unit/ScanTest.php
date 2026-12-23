@@ -54,7 +54,7 @@ test("scan: errors only, or a scan from the page, sends no warnings",function() 
   scan(["1"],function() { addError("E","y"); }); ok(! ran("scripts/notify"));
 });
 test("scan: no alert when notifications are disabled",function() { scan([],function() { addError("E","y"); },["notifications"=>"disabled"]); ok(! ran("scripts/notify")); });
-knownBug("scan: no warning either when notifications are disabled",'a notification was sent',function() {   # the warnings part only looks for "errors"
+test("scan: no warning either when notifications are disabled",function() {
   scan([],function() { addWarning("W","y"); },["notifications"=>"disabled"]);
   ok(! ran("scripts/notify"),"a notification was sent");
 });
@@ -72,7 +72,8 @@ test("scan: settings that were never saved get their defaults",function() {
   scan([],"",[]);
   same(["all","true",10,"yes","true"],array_map(function($k) { return $GLOBALS['fixSettings'][$k]; },["notifications","disableSpinUp","hacksPerDay","logIgnored","dockerContainerCheck"]));
 });
-knownBug("scan: a login limit of 0 stays 0",'got      10',function() { scan([],"",["hacksPerDay"=>"0"]); same("0",$GLOBALS['fixSettings']['hacksPerDay']); });   # "0" is taken for not set
+test("scan: a login limit that is empty or no number is 10",function() { foreach ( ["","x",null] as $limit ) { scan([],"",["hacksPerDay"=>$limit]); same(10,$GLOBALS['fixSettings']['hacksPerDay']); } });
+test("scan: a login limit of 0 stays 0",function() { scan([],"",["hacksPerDay"=>"0"]); same("0",$GLOBALS['fixSettings']['hacksPerDay']); });
 test("scan: the state of the server for the checks",function() {
   Server::ini("/etc/unraid-version",["version"=>"7.1.0"]); Server::folder("/var/lib/docker/tmp"); Server::file("/var/log/plugins/community.applications.plg"); Server::file("/boot/config/plugins/fix.common.problems/developer");
   scan();
@@ -93,24 +94,24 @@ test("scan: the log does not mention ignored ones when there are none, or when t
   Server::json("/boot/config/plugins/fix.common.problems/ignoreList.json",["W"=>"true"]);
   scan([],function() { addWarning("W","y"); },["logIgnored"=>"yes"]); ok(! ran("not logged per user settings"));
 });
-# Neither scan.php nor the webgui files that it loads read network.ini, so the checks see no $eth0: checkBonding, checkSameNetwork and
-# jumboFrames never report anything, and testTLD does not judge the DNS entry
+# checkBonding, checkSameNetwork, jumboFrames and testTLD need $eth0, $eth1, ..., which scan.php makes from network.ini
 function networkScan($known,$check) {
   $nics = ["eth0"=>["BONDING"=>"no","PROTOCOL:0"=>"ipv4","IPADDR:0"=>"192.168.1.10","NETMASK:0"=>"255.255.255.0","DNS_SERVER1"=>"192.168.1.1"]];
   Server::ini("/var/local/emhttp/network.ini",$nics);
   Server::ini("/var/local/emhttp/var.ini",["NAME"=>"Tower","LOCAL_TLD"=>"home","USE_SSL"=>"no","mdState"=>"STARTED"]);
+  Server::file("/sys/class/net/eth0/operstate","up\n");
   unset($GLOBALS['eth0']);
   if ( $known ) $GLOBALS['eth0'] = $nics['eth0'];
   scan([],$check);
 }
-knownBug("scan: the checks see the network interfaces",'with "a scan"',function() {
+test("scan: the checks see the network interfaces",function() {
   forEachCase(["the variables are set","a scan"],function($case) {
     $found = null;
     networkScan($case != "a scan",function() use (&$found) { $found = getNics(); });
     same(["eth0"],$found);
   });
 });
-knownBug("scan: testTLD checks the DNS entry",['with "a scan"','Trying to access array offset on null'],function() {
+test("scan: testTLD checks the DNS entry",function() {
   forEachCase(["the variables are set","a scan"],function($case) {
     networkScan($case != "a scan","testTLD");
     reports("warning: Missing DNS entry for host");
@@ -132,7 +133,7 @@ test("scan: a failed or broken download leaves the last good feed",function() us
     same("old",readJsonFile("/tmp/fix.common.problems/templates.json")['applist'][0]['Name']); same(false,is_file("/tmp/fix.common.problems/templates.json.new"));
   }
 });
-knownBug("scan: no PHP warning when the time of the feed cannot be downloaded",'Undefined array key "last_updated_timestamp"',function() {   # reads a key of an empty answer
+test("scan: no PHP warning when the time of the feed cannot be downloaded",function() {
   Server::feed([["Name"=>"old"]],["last_updated_timestamp"=>7]); scan();
 });
 test("scan: the moderation file is always new",function() {

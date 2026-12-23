@@ -82,7 +82,7 @@ function cacheOnlyFilesOnArray() {
     if ( startsWith($share,".") ) { continue; }
     if ( is_file("/boot/config/shares/$share.cfg") ) {
       $shareCfg = my_parse_ini_file("/boot/config/shares/$share.cfg");
-      if ( $shareCfg['shareUseCache'] == "only" ) {
+      if ( ($shareCfg['shareUseCache'] ?? "") == "only" ) {
         if (is_dir("/mnt/user0/$share") ) {
           $contents = array_diff(scandir("/mnt/user0/$share"),array(".",".."));
           if ( ! empty($contents) ) {
@@ -153,7 +153,7 @@ function arrayOnlyFilesOnCache() {
     if ( startsWith($share,".") ) { continue; }
     if ( is_file("/boot/config/shares/$share.cfg") ) {
       $shareCfg = my_parse_ini_file("/boot/config/shares/$share.cfg");
-      if ( $shareCfg['shareUseCache'] == "no" ) {
+      if ( ($shareCfg['shareUseCache'] ?? "") == "no" ) {
         if ( is_dir("/mnt/cache/$share") ) {
           $contents = array_diff(scandir("/mnt/cache/$share"),array(".",".."));
           if ( ! empty($contents) ) {
@@ -353,7 +353,7 @@ function dockerAppdataCacheOnly() {
     $sharename = $folders[0]; # get the actual sharename from the path;
     if ( is_file("/boot/config/shares/$sharename.cfg") ) {
       $shareSettings = my_parse_ini_file("/boot/config/shares/$sharename.cfg");
-      if ( ( $shareSettings['shareUseCache'] != "only" ) && ( $shareSettings['shareUseCache'] != "prefer" ) ) {
+      if ( ! in_array($shareSettings['shareUseCache'] ?? "",["only","prefer"]) ) {
         addError("<b>Default docker appdata</b> location is not a cache-only share","If the appdata share is not set to be cache-only, then the mover program will cause your docker applications to become inoperable when it runs (6.1.x). Under 6.2+, this setting should not affect the operation of the application, but it will definitely impact significantly the performance of the application.  Fix it via ".addLinkButton("$sharename Settings","/Shares/Share?name=$sharename"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098704");
       }
     }
@@ -385,9 +385,14 @@ function missingDisksPresent() {
 
   $disks = my_parse_ini_file($fixPaths['disks.ini'],true);
   foreach ($disks as $disk) {
-    if ( ( $disk['status'] == "DISK_NP") || ( $disk['status'] == "DISK_NP_DSBL" ) ) {
-      if ( $disk['id'] ) {
-        addError("<b>".$disk['name']." (".$disk['id'].")</b> is missing","Unraid believes that your hard drive is not connected to any SATA port.  Begin Investigation Here: ".addLinkButton("Unraid Main","/Main")."  And also look at the ".addLinkButton("Diagnostics","/Tools/Diagnostics"));
+    if ( in_array($disk['status'],["DISK_NP","DISK_NP_DSBL","DISK_NP_MISSING"]) ) {
+      $id = $disk['id'];
+      # id is the device that is there now, idSb the one that belongs there.  A parity disk can also be DISK_NP_DSBL because it was removed on purpose
+      if ( ! $id && ( $disk['status'] == "DISK_NP_MISSING" || ( $disk['status'] == "DISK_NP_DSBL" && ($disk['type'] ?? "") != "Parity" ) ) ) {
+        $id = $disk['idSb'] ?? "";
+      }
+      if ( $id ) {
+        addError("<b>".$disk['name']." (".$id.")</b> is missing","Unraid believes that your hard drive is not connected to any SATA port.  Begin Investigation Here: ".addLinkButton("Unraid Main","/Main")."  And also look at the ".addLinkButton("Diagnostics","/Tools/Diagnostics"));
       }
     }
   }
@@ -674,12 +679,15 @@ function rootfsFull() {
 function scheduledParityChecks() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
-  if ( is_file("/boot/config/plugins/dynamix/dynamix.cfg") ) {
-    $dynamixSettings = my_parse_ini_file("/boot/config/plugins/dynamix/dynamix.cfg",true);
-
-    if ( ($dynamixSettings['parity']['mode'] ?? "") == "0" ) {
-      addWarning("Scheduled <b>Parity Checks</b> are not enabled","It is highly recommended to schedule parity checks for your system (most users choose monthly).  This is so that you know if Unraid has the ability to rebuild a failed drive if it needs to.  Set the schedule here: ".addLinkButton("Scheduler","/Settings/Scheduler"));
-    }
+  $mode = @my_parse_ini_file("/boot/config/plugins/dynamix/dynamix.cfg",true)['parity']['mode'] ?? null;
+  if ( $mode === null ) {   # the schedule was never saved, so the default of the webgui counts
+    $parity = array_filter(my_parse_ini_file($fixPaths['disks.ini'],true) ?: [],function($disk) {
+      return ($disk['type'] ?? "") == "Parity" && strpos($disk['status'] ?? "","DISK_NP") !== 0;
+    });
+    if ( $parity ) $mode = @my_parse_ini_file("/usr/local/emhttp/plugins/dynamix/default.cfg",true)['parity']['mode'] ?? null;
+  }
+  if ( $mode === "0" ) {
+    addWarning("Scheduled <b>Parity Checks</b> are not enabled","It is highly recommended to schedule parity checks for your system (most users choose monthly).  This is so that you know if Unraid has the ability to rebuild a failed drive if it needs to.  Set the schedule here: ".addLinkButton("Scheduler","/Settings/Scheduler"));
   }
 }
 
@@ -703,7 +711,7 @@ function shareIncludeExcludeSet() {
 
   if ( is_file("/boot/config/share.cfg") ) {
     $shareCfg = my_parse_ini_file("/boot/config/share.cfg");
-    if ( $shareCfg['shareUserInclude'] && $shareCfg['shareUserExclude'] ) {
+    if ( ! empty($shareCfg['shareUserInclude']) && ! empty($shareCfg['shareUserExclude']) ) {
       addWarning("<b>Global Share Settings</b> is set for both included (".$shareCfg['shareUserInclude'].") and excluded (".$shareCfg['shareUserExclude'].") disks","While if you're careful this isn't a problem, there is absolutely no reason ever to specify BOTH included and excluded disks.  It is far easier and safer to only set either the included list or the excluded list.  Fix it here: ".addLinkButton("Global Share Settings","/Settings/ShareSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098712");
     }
   }
@@ -738,13 +746,12 @@ function shareIncludeExcludeSameDisk() {
 
   if ( is_file("/boot/config/share.cfg") ) {
     $shareCfg = my_parse_ini_file("/boot/config/share.cfg");
-    if ( ( $shareCfg['shareUserExclude'] ) && ( $shareCfg['shareUserInclude'] ) ) {
+    if ( ! empty($shareCfg['shareUserExclude']) && ! empty($shareCfg['shareUserInclude']) ) {
       $shareInclude = explode(",",$shareCfg['shareUserInclude']);
       $shareExclude = explode(",",$shareCfg['shareUserExclude']);
       foreach ($shareInclude as $included) {
         foreach ($shareExclude as $excluded) {
           if ( $included == $excluded ) {
-            $shareURL = str_replace(" ","+",$share);
             addError("Share <b>Global Share Settings</b> has the same disk ($included) set to be both included and excluded","The same disk cannot be both included and excluded.  There is also no reason to ever set both the included and excluded disks for a share.  Use one or the other.  Fix it here:".addLinkButton("Global Share Settings","/Settings/ShareSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098712");
           }
         }
@@ -768,8 +775,9 @@ function UDmountedSlaveMode() {
         if ( is_array($docker['Volumes']) ) {
           foreach ($docker['Volumes'] as $volume) {
             $volumePassed = explode(":",$volume);
-            if ( startsWith($volumePassed[0],"/mnt/disks/") || startsWith($volumePassed[0],"/mnt/remotes") ) {
-              if ( ! stripos($volumePassed[2],"slave") && ! stripos($volumePassed[2],"shared") ) {
+            if ( startsWith($volumePassed[0]."/","/mnt/disks/") || startsWith($volumePassed[0],"/mnt/remotes") ) {
+              $options = $volumePassed[2] ?? "";
+              if ( stripos($options,"slave") === false && stripos($options,"shared") === false ) {
                 addWarning("Docker application <b>".$docker['Name']."</b> has volumes being passed that are mounted by <em>Unassigned Devices</em>, but they are not mounted with the slave option","To help with a trouble free experience with this application, you need to pass any volumes mounted with Unassigned Devices using the slave option.  Fix it here: ".addLinkButton("Docker","/Docker"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098717");
               }
             }
@@ -828,7 +836,7 @@ function checkNotifications() {
   $emailSelected = ($notificationsSet & 2) == 2;
 
   if ( $emailSelected ) {
-    if ( ( ! $dynamixSettings['ssmtp']['RcptTo'] ) || ( ! $dynamixSettings['ssmtp']['server'] ) ) {
+    if ( empty($dynamixSettings['ssmtp']['RcptTo']) || empty($dynamixSettings['ssmtp']['server']) ) {
       addWarning("<b>Email</b> selected as a notification destination, but not properly configured","Either deselect email as a destination for notifications or properly configure it here: ".addLinkButton("Notification Settings","/Settings/Notifications")."  Note That this test does NOT test to see if you can actually send mail or not");
     }
   }
@@ -949,31 +957,31 @@ function illegalShareName() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
   foreach ($shareList as $share) {
-    if ( strpos($share, '\\') != false ) {
+    if ( strpos($share, '\\') !== false ) {
       addError("Share <b>$share</b> contains the \\ character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,"/") != false ) {
+    if ( strpos($share,"/") !== false ) {
       addError("Share <b>$share</b> contains the / character which is an illegal character on Windows / Linux systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums.  You probably also have some disk corruption, as this folder should be impossible to create");
     }
-    if ( strpos($share,":") ) {
+    if ( strpos($share,":") !== false ) {
       addError("Share <b>$share</b> contains the : character which is an illegal character on Windows / MAC systems.","You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,"*") != false ) {
+    if ( strpos($share,"*") !== false ) {
       addError("Share <b>$share</b> contains the * character which is an illegal character on Windows systems.","You may also run into issues with non-Windows systems when using this character.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,"?") != false ) {
+    if ( strpos($share,"?") !== false ) {
       addError("Share <b>$share</b> contains the ? character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,'"') != false ) {
+    if ( strpos($share,'"') !== false ) {
       addError("Share <b>$share</b> contains the \" character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,"<") != false ) {
+    if ( strpos($share,"<") !== false ) {
       addError("Share <b>$share</b> contains the < character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share  You may also run into issues with non-Windows systems when using this character.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,">") != false ) {
+    if ( strpos($share,">") !== false ) {
       addError("Share <b>$share</b> contains the > character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
-    if ( strpos($share,"|") != false ) {
+    if ( strpos($share,"|") !== false ) {
       addError("Share <b>$share</b> contains the | character which is an illegal character on Windows systems.","You may run into issues with Windows and/or other programs attempting to access this share.  You will most likely have to use the command prompt in order to rectify this error.  Ask for assistance on the Unraid forums");
     }
     if ( trim($share) == "" ) {
@@ -1210,8 +1218,9 @@ function checkForHack() {
     foreach ($errorMonth as $errorDay) {
       if ( is_array($errorDay) ) {
         $currentDay = $errorDay['Day'];
-        if ( count($errorDay) > $fixSettings['hacksPerDay'] ) {
-          addError("<font size='3'>Possible <b>Hack Attempt</b> on $currentMonth $currentDay","On $currentMonth $currentDay there were <b>".count($errorDay)."</b> invalid login attempts.  This could either be yourself attempting to login to your server (SSH / Telnet) with the wrong user or password, or <b>you could be actively be the victim of hack attacks</b>.  A common cause of this would be placing your server within your routers DMZ, or improperly forwarding ports.  <font color='red'><b><h2>This is a major issue and needs to be addressed IMMEDIATELY</h2></b>NOTE: Because this check is done against the logged entries in the syslog, the only way to clear it is to either increase the number of allowed invalid logins per day (if determined that it is not a hack attempt) or to reset your server.  It is not recommended under any circumstance to ignore this error","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098729");
+        $attempts = count($errorDay) - 1;   # without the Day entry
+        if ( $attempts > $fixSettings['hacksPerDay'] ) {
+          addError("<font size='3'>Possible <b>Hack Attempt</b> on $currentMonth $currentDay","On $currentMonth $currentDay there were <b>$attempts</b> invalid login attempts.  This could either be yourself attempting to login to your server (SSH / Telnet) with the wrong user or password, or <b>you could be actively be the victim of hack attacks</b>.  A common cause of this would be placing your server within your routers DMZ, or improperly forwarding ports.  <font color='red'><b><h2>This is a major issue and needs to be addressed IMMEDIATELY</h2></b>NOTE: Because this check is done against the logged entries in the syslog, the only way to clear it is to either increase the number of allowed invalid logins per day (if determined that it is not a hack attempt) or to reset your server.  It is not recommended under any circumstance to ignore this error","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098729");
         }
       }
     }
@@ -1273,7 +1282,7 @@ function pluginNotCompatible() {
   $templates = readJsonFile($fixPaths['templates']);
   $moderation = readJsonFile($fixPaths['moderation']);
 
-  $allApps = $templates['applist'];
+  $allApps = $templates['applist'] ?? null;
   if ( ! $allApps ) { return; }
 
   foreach ($installedPlugins as $plugin) {
@@ -1481,6 +1490,7 @@ function macvlan() {
     foreach ($out as $output) {
       if (strpos($output,"macvlan") ) {
         addError("macvlan call traces found","For the most stable system, you should switch the network driver in Settings - Docker (With the service stopped) from macvlan to instead be ipvlan","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/#comment-1243020");
+        break;
       }
     }
   }
@@ -1560,13 +1570,13 @@ function reiserCache() {
   $disks = parse_ini_file("/var/local/emhttp/disks.ini",true);
 
   if ( isset($disks['cache']['fsType']) ) {
-    if ( ($disks['cache']['fsType'] == "reiserfs") && ( ! $disks['cache']['rotational'] ) ) {
+    if ( in_array($disks['cache']['fsType'],["reiserfs","luks:reiserfs"]) && ( ! $disks['cache']['rotational'] ) ) {
       addWarning("SSD Cache Drive formatted as reiserFS","You have an SSD cache drive which has been formatted as reiserFS.  ReiserFS does not support trim, so you will encounter performance issues.  You should convert the cache drives format to XFS (or to BTRFS if you are planning a future cache-pool)");
     }
   }
   if ( version_compare($unRaidVersion,"6.11.0-rc1",">") ) {
     foreach ($disks as $disk) {
-      if ( isset($disk['fsType']) && $disk['fsType'] == "reiserfs") {
+      if ( isset($disk['fsType']) && in_array($disk['fsType'],["reiserfs","luks:reiserfs"]) ) {
       addError("ResierFS on {$disk['name']} {$disk['fsType']}","ReiserFS is deprecated, and will be removed from the Linux Kernel in 2025.  Highly recommended to convert to XFS to prevent data loss in future releases of the OS","https://wiki.unraid.net/index.php/File_System_Conversion");
       }
     }
@@ -1620,7 +1630,7 @@ function templateURLMissing() {
     $info = $dockerClient->getDockerContainers();
     $myTemplates = $dockerTemplates->getAllInfo();
 
-    if ( is_array($templates['applist']) ) {
+    if ( is_array($templates['applist'] ?? null) ) {
       $allApps = $templates['applist'];
 
       foreach ($info as $dockerInstalled) {
@@ -1812,13 +1822,19 @@ function breadTest() {
   if ( is_file("/boot/config/plugins/flash.remount.plg") )
     return;
 
+  # the name when it was mounted, and the one it has now: a drive that dropped offline can come back with another name
+  $flash = preg_match('~^/dev/(\S+?)1 /boot ~m',(string)@file_get_contents("/proc/mounts"),$boot) ? [$boot[1]] : [];
+  foreach ( @my_parse_ini_file($fixPaths['disks.ini'],true) ?: [] as $disk ) {
+    if ( ($disk['type'] ?? "") == "Flash" && ($disk['device'] ?? "") ) $flash[] = $disk['device'];
+  }
+  $flash = implode("|",array_map("preg_quote",$flash ?: ["sda"]));
   $foundFlag = false;
   $syslogs = dirContents("/var/log");
   foreach ($syslogs as $syslog) {
     if ( startsWith($syslog,"syslog") ) {
       foreach (logline($syslog) as $logline) {
         if ( strpos($logline,"Directory bread") ) {
-          if ( strpos($logline,"sda1") ) {
+          if ( preg_match("~\(($flash)1\)~",$logline) ) {
             addError("Directory Bread Errors found","Directory Bread errors have been found.  This usually means (assuming that your flash drive didn't physically come disconnected) that your flash drive has dropped offline.  The most common solution to this is to try a different USB controller for your flash drive (USB2<-->USB3)","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098743");
             $foundFlag = true;
             break;
@@ -1895,7 +1911,7 @@ function checkDockerCompatible() {
   $moderation = readJsonFile($fixPaths['moderation']);
   if ( ! is_array($moderation) ) { return; }
   $templates = readJsonFile($fixPaths['templates']);
-  $allApps = $templates['applist'];
+  $allApps = $templates['applist'] ?? null;
   if ( ! is_array($allApps) ) { return; }
 
   $dockerClient = new DockerClient();
@@ -1936,6 +1952,7 @@ function CPUoverheat() {
   foreach ( $syslogs as $syslog ) {
     if (exec("cat $syslog | grep 'Package temperature above threshold'") ) {
       addWarning("CPU Overheating","Your CPU is overheating and has been throttled down (This may however be a transient occurance).  You may need to clean your filters and/or increase your cooling capacity.  Investigate here: ".addLinkButton("SYSLOG","Tools/Syslog"));
+      break;
     }
   }
 }
@@ -1951,7 +1968,10 @@ function statsButNoPreclear() {
 function moverLogging() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList;
 
-  if ( ! is_dir("/mnt/cache") ) { return; }
+  $pools = array_filter(@my_parse_ini_file($fixPaths['disks.ini'],true) ?: [],function($disk) {
+    return ($disk['type'] ?? "") == "Cache" && ($disk['status'] ?? "") != "DISK_NP";
+  });
+  if ( ! $pools && ! is_dir("/mnt/cache") ) { return; }
 
   $iniFile = @parse_ini_file("/boot/config/share.cfg",true);
   if ( strtolower(($iniFile['shareMoverLogging'] ?? "")) == "yes" ) {
@@ -2015,7 +2035,7 @@ function isolatedCPUdockerCollision() {
   if ( ! $dockerRunning ) { return; }
   if ( ! version_compare($unRaidVersion,"6.5.3",">") ) { return; }
 
-  $cmdLine = explode(" ",file_get_contents("/proc/cmdline"));
+  $cmdLine = explode(" ",trim(file_get_contents("/proc/cmdline")));
 #	$cmdLine = explode(" ","BOOT_IMAGE=/bzimage pcie_acs_override=downstream isolcpus=1,3 initrd=/bzroot,/bzroot-gui");
 
 
@@ -2024,29 +2044,25 @@ function isolatedCPUdockerCollision() {
       $isolatedCPUs = explode("=",$option)[1];
     }
   }
-  $cpus = explode(",",$isolatedCPUs ?? "");
-  foreach ($cpus as $test) {
-    if (strpos($test,"-")) {
-      $range = explode("-",$test);
-      for ( $j = $range[0]; $j <= $range[1]; $j++ ) {
-        $iso[$j] = true;
+  # "1,3-5" => [1,3,4,5]
+  $cpuList = function($text) {
+    $cpus = [];
+    foreach (explode(",",$text) as $part) {
+      if ( preg_match('/^(\d+)-(\d+)$/',trim($part),$range) ) {
+        for ( $j = (int)$range[1]; $j <= (int)$range[2]; $j++ ) $cpus[] = $j;
+      } elseif ( ctype_digit(trim($part)) ) {
+        $cpus[] = (int)$part;
       }
-    } else {
-      $iso[$test] = true;
     }
-  }
+    return array_unique($cpus);
+  };
+  $isolated = $cpuList($isolatedCPUs ?? "");
 
   $dockerTemplates = new DockerTemplates();
   $info = $dockerTemplates->getAllInfo();
 
   foreach ($info as $name=>$container) {
-    $flag = 0;
-    foreach (explode(",",$container['cpuset']) as $dockerCPU) {
-      if ( $iso[$dockerCPU] ?? false ) {
-        $flag++;
-      }
-    }
-    if ( $flag > 1 ) {
+    if ( count(array_intersect($cpuList($container['cpuset'] ?? ""),$isolated)) > 1 ) {
       addError("Docker Application $name has multiple CPUs pinned to isolated CPUs","Unless you know exactly what you are doing, pinning a docker application to multiple isolated CPUs will only allow the application to execute on a single isolated core ".addLinkButton("CPU Set","/Settings/CPUset")." and adjust either the Isolated CPUs or the applications CPU pinning");
     }
   }
@@ -2098,7 +2114,7 @@ function updatePluginSupport() {
   global $fixPaths, $fixSettings, $autoUpdateOverride, $developerMode, $communityApplicationsInstalled, $dockerRunning, $ignoreList, $shareList,$unRaidVersion;
 
   $raw_templates = readJsonFile($fixPaths['templates']);
-  $templates = $raw_templates['applist'];
+  $templates = $raw_templates['applist'] ?? null;
   if ( ! is_array($templates) ) { return; }
   $plugins = glob("/boot/config/plugins/*.plg");
   foreach ($plugins as $plugin) {
@@ -2265,7 +2281,7 @@ function caNotifications() {
 
   if ( is_file("/var/log/plugins/community.applications.plg") ) {
     $caNotify = parse_plugin_cfg("community.applications");
-    if ( $caNotify['notifications'] == "no" ) {
+    if ( ($caNotify['notifications'] ?? "") == "no" ) {
       addOther("Background notifications not enabled","CA has background notifications to alert you if you have known malware installed on your server, or if your server is vulnerable to certain security issues, etc.  It is highly advised to enable this scanning via ".addLinkButton("CA Settings","/Apps/ca_settings"));
     }
   }
@@ -2290,13 +2306,21 @@ function legacyVFIO() {
   }
 }
 
+# network.ini keeps the settings of a port that is shut down or no longer there
+function nicUp($number) {
+  foreach (["br","bond","eth"] as $kind) {   # the outermost one has the address
+    if ( is_dir("/sys/class/net/$kind$number") ) return trim(@file_get_contents("/sys/class/net/$kind$number/operstate")) != "down";
+  }
+  return false;
+}
+
 function getNics () {
   $eths = [];
   for ($i=0; $i<10; $i++) {
     $ethi="eth".$i; // $ethi is a string
     global $$ethi;
     $eth=$$ethi;    // $eth is an array
-    if (!empty($eth)) {
+    if (!empty($eth) && nicUp($i)) {
       array_push($eths, $ethi);
     }
   }
@@ -2318,8 +2342,11 @@ function checkBonding () {
   foreach ($eths as $ethi) {
     global $$ethi;
     $eth=$$ethi;
-    if ($eth["BONDING"] === "yes") {
-      if ($eth["BONDING_MODE"] && in_array($eth["BONDING_MODE"], $complexBond)) {
+    if (($eth["BONDING"] ?? "") === "yes") {
+      if (is_numeric($eth["BONDING_MODE"] ?? "") && in_array((int)$eth["BONDING_MODE"], $complexBond)) {
+        # with 802.3ad the switch tells its address, unless it is not configured for it
+        $bond = @file_get_contents("/proc/net/bonding/".str_replace("eth","bond",$ethi));
+        if ( $eth["BONDING_MODE"] == 4 && preg_match('/Partner Mac Address: *(?!00:00:00:00:00:00)[0-9a-f:]{17}/i',(string)$bond) ) continue;
         addWarning("Complex bonding mode on $ethi","You have configured $ethi with a bonding mode that requires additional configuration on your network switch. If your switch is not configured to support this mode you should change $ethi to the default bonding mode of 'active-backup'. If your switch is properly configured you can ignore this warning. ".addLinkButton("Network Settings","/Settings/NetworkSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1100015");
       }
     }
@@ -2328,31 +2355,9 @@ function checkBonding () {
 }
 
 function getNetwork4($eth) {
-  // subnets defined on Eth0.page
-  $masks["255.0.0.0"] = "8";
-  $masks["255.255.0.0"] = "16";
-  $masks["255.255.128.0"] = "17";
-  $masks["255.255.192.0"] = "18";
-  $masks["255.255.224.0"] = "19";
-  $masks["255.255.240.0"] = "20";
-  $masks["255.255.248.0"] = "21";
-  $masks["255.255.252.0"] = "22";
-  $masks["255.255.254.0"] = "23";
-  $masks["255.255.255.0"] = "24";
-  $masks["255.255.255.128"] = "25";
-  $masks["255.255.255.192"] = "26";
-  $masks["255.255.255.224"] = "27";
-  $masks["255.255.255.240"] = "28";
-  $masks["255.255.255.248"] = "29";
-  $masks["255.255.255.252"] = "30";
-
-  $network = "";
-  if ($eth && $eth['IPADDR:0'] && $eth['NETMASK:0']) {
-    // calculation from WG0.page
-    $mask4 = $masks[$eth['NETMASK:0']];
-    $network4 = long2ip(ip2long($eth['IPADDR:0']) & (0x100000000-2**(32-$mask4)));
-  }
-  return $network4 ?? null;
+  $ip = ip2long($eth['IPADDR:0'] ?? "");
+  $mask = ip2long($eth['NETMASK:0'] ?? "");
+  return $ip && $mask ? long2ip($ip & $mask) : null;
 }
 
 function checkSameNetwork() {
@@ -2366,8 +2371,13 @@ function checkSameNetwork() {
     if ($network4) {
       if ( isset($networks4[$network4]) ) {
         $othernic=$networks4[$network4];
-        if ($eth["BONDNICS"] && strpos($eth["BONDNICS"].",", $othernic.",") > -1) {
-          // both nics are part of the same bond, is probably ok
+        $members = function($nic) {   # the lists stay in the settings when bonding or bridging is switched off
+          $nic = $GLOBALS[$nic];
+          return array_merge(($nic["BONDING"] ?? "") == "yes" ? explode(",",$nic["BONDNICS"] ?? "") : [],
+                             ($nic["BRIDGING"] ?? "") == "yes" ? explode(",",$nic["BRNICS"] ?? "") : []);
+        };
+        if (in_array($othernic,$members($ethi)) || in_array($ethi,$members($othernic))) {
+          // both nics are part of the same bond or bridge, is probably ok
         } else {
           addError("Multiple NICs on the same IPv4 network","$othernic and $ethi both have IP addresses on the $network4 network. This is rarely a valid configuration. ".addLinkButton("Network Settings","/Settings/NetworkSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1100014");
         }
@@ -2494,11 +2504,12 @@ function testTLD() {
     }
   }
 
-  $TLDmain = explode(".",trim($unRaidVars['LOCAL_TLD']))[0];
+  # every part between the dots can have 1 to 63 characters, the last one at least 2
+  $validTLD = preg_match('/^([a-z0-9-]{1,63}\.)*[a-z0-9-]{2,63}\.?$/iD',trim($unRaidVars['LOCAL_TLD'])) && strlen($expected_host) <= 253;
   if ( !$unRaidVars['LOCAL_TLD'] )
     addWarning("Blank TLD","The TLD set within Settings - Management settings is blank.  This should be set to 'local' or an actual domain name.  (A blank entry is only valid if both NetBIOS and SMBv1 are both enabled.  Due to security issues, SMBv1 is deprecated and/or disabled in modern operating systems, including Windows)  Fix this here:  ".addLinkButton(" Management Settings","Settings/ManagementAccess"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1099981");
-  elseif (strlen($TLDmain) < 2 || strlen($TLDmain) > 63 || preg_match("/[^a-zA-Z0-9\-]+/m",$TLDmain) )
-    addWarning("Invalid characters in TLD","Invalid characters found in TLD.  Minimum 2 characters, maximum 63, Only a-z, A-Z, 0-9 and - (hyphen) allowed.  Fix it here:  ".addLinkButton("Management Settings","Settings/ManagementAccess"));
+  elseif ( ! $validTLD )
+    addWarning("Invalid characters in TLD","Invalid characters found in TLD, or it is too short or too long.  Only a-z, A-Z, 0-9 and - (hyphen) are allowed, with dots between the parts of a longer name.  Each part can have up to 63 characters, and the last part needs at least 2.  Fix it here:  ".addLinkButton("Management Settings","Settings/ManagementAccess"));
   elseif ( strtolower($unRaidVars['LOCAL_TLD']) != "local" ) {
     // when TLD is "local", mdns is used for name resolution
     // if TLD is something else, then ensure there is a DNS record that resolves correctly
@@ -2510,13 +2521,13 @@ function testTLD() {
     // determine local ipv4
     $ethX = 'eth0';
     global $$ethX;
-    $internalip = $$ethX['IPADDR:0'];
+    $internalip = $$ethX['IPADDR:0'] ?? "";
     if ($internalip) {
-      $dnsserver = $$ethX['DNS_SERVER1'];
+      $dnsserver = $$ethX['DNS_SERVER1'] ?? "";
       // warn if servername.TLD does not resolve correctly
       if (!$ip) {
         addWarning("Missing DNS entry for host", "Using DNS server {$dnsserver}, Unraid is unable to resolve '{$expected_host}'. If this url resolves for your client computers using a different DNS server, you can probably ignore this warning. Otherwise, you should set your TLD to 'local' or add a DNS entry for '{$expected_host}' that points to {$internalip}.  The local TLD can be adjusted here:   ".addLinkButton("Management Settings","Settings/ManagementAccess"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1099984");
-      } elseif ($internalip != $ip) {
+      } elseif (! in_array($internalip,array_column($result,'ip'))) {
         addWarning("Wrong DNS entry for host", "Using DNS server {$dnsserver}, the DNS entry for '{$expected_host}' resolves to {$ip}. If this url resolves correctly for your client computers using a different DNS server, you can probably ignore this warning. Otherwise, you should ensure that it resolves to {$internalip}.","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1099984");
       }
     }
@@ -2534,7 +2545,7 @@ function unknownPluginInstalled() {
   if ( ! $developerMode ) {
     $pluginList = array_diff(scandir("/var/log/plugins"),array(".",".."));
 
-    if ( is_array($templates['applist']) ) {
+    if ( is_array($templates['applist'] ?? null) ) {
       foreach ($templates['applist'] as $template) {
         if (isset($template['Plugin'])) {
           $allPlugins[] = $template;
@@ -2580,9 +2591,17 @@ function testDockerOptsIp() {
   preg_match('/^.*--ip=(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}).*$/', $dockerCfg['DOCKER_OPTS'], $matches);
   if ($matches && $matches[1]) {
     $dockerOptIp = $matches[1];
-    $ethX = 'eth0';
-    $internalip = is_array(ipaddr($ethX)) ? ipaddr($ethX)[0] : ipaddr($ethX);
-    if ($dockerOptIp != $internalip) {
+    $addresses = [];
+    foreach (["br0","bond0","eth0"] as $ethX) {   # with bridging or bonding the address is not on eth0
+      if ( $ethX != "eth0" && ! is_dir("/sys/class/net/$ethX") ) continue;
+      $ip = @ipaddr($ethX);
+      $addresses[] = is_array($ip) ? $ip[0] : $ip;
+    }
+    $addresses = array_values(array_filter($addresses));
+    exec("ip -4 -br addr show scope global 2>/dev/null",$all);
+    preg_match_all('~\s(\d+\.\d+\.\d+\.\d+)/~',implode("\n",$all),$others);
+    if ($addresses && ! in_array($dockerOptIp,array_merge($addresses,$others[1]))) {
+      $internalip = $addresses[0];
       addWarning("Docker Opts IP issue", "DOCKER_OPTS in /boot/config/docker.cfg references IP $dockerOptIp, it should probably reference $internalip instead (or completely remove the reference altogether).  This has to be done via a manual edit of the docker.cfg file on the flash drive");
     }
   }
@@ -3127,7 +3146,7 @@ function TSHostMode() {
     if ( is_file($container['template'] ?? "") ) {
       $xmlTemplate = readXmlFile($container['template']);
 
-      if ( $xmlTemplate['Network'] == "host"  &&  ($xmlTemplate['TailscaleEnabled'] ??false) == true) {
+      if ( $xmlTemplate['Network'] == "host"  &&  filter_var($xmlTemplate['TailscaleEnabled'] ?? false,FILTER_VALIDATE_BOOLEAN) ) {
         addError("Docker application <b>".$xmlTemplate['Name']."</b> has TailScale integration enabled and has a network type of host","This is a security issue, and could allow UNAUTHENTICATED ACCESS to your server's GUI and resources.  To secure your system, you should either switch the network type of this container to be bridge or disable tailscale integration for this particular container ".addLinkButton("Edit ".$xmlTemplate['Name'],"/Docker/UpdateContainer?xmlTemplate=edit:".$container['template']));
       }
     }

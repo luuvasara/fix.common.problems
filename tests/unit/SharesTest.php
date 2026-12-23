@@ -269,8 +269,7 @@ test("shareIncludeExcludeSameDisk: a disk in both lists of the global settings",
   shareIncludeExcludeSameDisk();
   reports("error: Share Global Share Settings has the same disk (disk2) set");
 });
-# The global part uses $share of the loop before it, which does not exist when there are no shares
-knownBug("shareIncludeExcludeSameDisk: the global settings are checked without PHP warnings while the array is stopped",'Undefined variable $share',function() {
+test("shareIncludeExcludeSameDisk: the global settings are checked without PHP warnings while the array is stopped",function() {
   globalShares("disk1,disk2","disk2");
   shareIncludeExcludeSameDisk();
   reports("error: Share Global Share Settings has the same disk (disk2) set");
@@ -278,16 +277,15 @@ knownBug("shareIncludeExcludeSameDisk: the global settings are checked without P
 
 # ---- a settings file that a crash left empty ----
 
-# These functions read shareUseCache without looking whether it is there
 foreach ( ["cacheOnlyFilesOnArray","arrayOnlyFilesOnCache"] as $check ) {
-  knownBug("$check: no PHP warning for an empty share settings file",'Undefined array key "shareUseCache"',function() use ($check) {
+  test("$check: no PHP warning for an empty share settings file",function() use ($check) {
     Server::share("media",null,["disk1"]);
     Server::file("/boot/config/shares/media.cfg");
     $check();
     reportsNothing();
   });
 }
-knownBug("dockerAppdataCacheOnly: no PHP warning for an empty share settings file",'Undefined array key "shareUseCache"',function() {
+test("dockerAppdataCacheOnly: no PHP warning for an empty share settings file",function() {
   Server::folder("/mnt/cache");
   appdataPath("/mnt/user/appdata/");
   Server::share("appdata",null);
@@ -295,9 +293,8 @@ knownBug("dockerAppdataCacheOnly: no PHP warning for an empty share settings fil
   dockerAppdataCacheOnly();
   reports("error: Default docker appdata location is not a cache-only share");
 });
-# The same with shareUserInclude and shareUserExclude
 foreach ( ["shareIncludeExcludeSet","shareIncludeExcludeSameDisk"] as $check ) {
-  knownBug("$check: no PHP warning for empty global share settings",'Undefined array key "shareUser',function() use ($check) {
+  test("$check: no PHP warning for empty global share settings",function() use ($check) {
     Server::file("/boot/config/share.cfg");
     $check();
     reportsNothing();
@@ -334,8 +331,7 @@ test("illegalShareName: usual names are fine",function() {
   illegalShareName();
   reportsNothing();
 });
-# strpos() gives 0 for the first character, and the comparison with false takes that as not found
-knownBug("illegalShareName: an illegal character at the start of the name",'with "?media"',function() {
+test("illegalShareName: an illegal character at the start of the name",function() {
   forEachCase(["my?media","?media"],function($name) {
     $GLOBALS['shareList'] = [$name];
     illegalShareName();

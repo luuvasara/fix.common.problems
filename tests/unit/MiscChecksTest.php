@@ -162,8 +162,7 @@ test("reiserCache: any disk with ReiserFS since 6.11",function() {
     reports("error: on disk1 reiserfs","error: on disk3 reiserfs");
   }
 });
-# only "reiserfs" is compared; an encrypted disk has "luks:reiserfs"
-knownBug("reiserCache: an encrypted disk with ReiserFS",'with "luks:reiserfs"',function() {
+test("reiserCache: an encrypted disk with ReiserFS",function() {
   forEachCase(["reiserfs","luks:reiserfs"],function($type) {
     Server::disks(["disk1"=>["fsType"=>$type]]);
     reiserCache();
@@ -256,8 +255,7 @@ test("moverLogging: switched off, not set, or no pool to move from",function() {
   moverLogging();
   reportsNothing();
 });
-# the check stops when there is no /mnt/cache
-knownBug("moverLogging: with a pool that is not named cache",'with "fast"',function() {
+test("moverLogging: with a pool that is not named cache",function() {
   Server::ini("/boot/config/share.cfg",["shareMoverLogging"=>"yes"]);
   forEachCase(["cache","fast"],function($pool) {
     Server::disks([$pool=>["type"=>"Cache"]]);
@@ -335,8 +333,7 @@ test("writeCacheDisabled: a sleeping drive is only asked when the user allows th
 
 # ---- templateURLMissing: here and not in TemplatesTest.php, because PHP can run it only once per process ----
 
-# 'applist' is read without a test whether it is there
-knownBug("templateURLMissing: the application feed was not downloaded",'Undefined array key "applist"',function() {
+test("templateURLMissing: the application feed was not downloaded",function() {
   $GLOBALS['dockerRunning'] = true;
   templateURLMissing();
   reports("other: Could not perform");
