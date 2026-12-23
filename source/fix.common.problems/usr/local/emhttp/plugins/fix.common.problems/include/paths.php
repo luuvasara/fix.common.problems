@@ -28,6 +28,7 @@ $fixPaths['templates']                  = $fixPaths['tempFiles']."/templates.jso
 $fixPaths['application-feed-full']      = "https://raw.githubusercontent.com/Squidly271/AppFeed/master/applicationFeed.json";  /* the same feed with the settings (Config) of each docker template */
 $fixPaths['templatesFull']              = $fixPaths['tempFiles']."/templatesFull.json";
 $fixPaths['var.ini']                    = "/var/local/emhttp/var.ini";
+$fixPaths['shares.ini']                 = "/var/local/emhttp/shares.ini";
 $fixPaths['ignoreList']                 = $fixPaths['flashPath']."/ignoreList.json";
 $fixPaths['uncleanReboot']              = $fixPaths['tempFiles']."/resetCheckFlag";
 $fixPaths['uncleanRebootFlag']          = $fixPaths['flashPath']."/resetCheckFlag";
