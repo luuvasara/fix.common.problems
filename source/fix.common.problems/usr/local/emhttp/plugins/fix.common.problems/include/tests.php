@@ -387,7 +387,10 @@ function missingDisksPresent() {
   foreach ($disks as $disk) {
     if ( in_array($disk['status'],["DISK_NP","DISK_NP_DSBL","DISK_NP_MISSING"]) ) {
       $id = $disk['id'];
-      if ( ! $id && $disk['status'] != "DISK_NP" ) $id = $disk['idSb'] ?? "";   # id is the device that is there now, idSb the one that belongs there
+      # id is the device that is there now, idSb the one that belongs there.  A parity disk can also be DISK_NP_DSBL because it was removed on purpose
+      if ( ! $id && ( $disk['status'] == "DISK_NP_MISSING" || ( $disk['status'] == "DISK_NP_DSBL" && ($disk['type'] ?? "") != "Parity" ) ) ) {
+        $id = $disk['idSb'] ?? "";
+      }
       if ( $id ) {
         addError("<b>".$disk['name']." (".$id.")</b> is missing","Unraid believes that your hard drive is not connected to any SATA port.  Begin Investigation Here: ".addLinkButton("Unraid Main","/Main")."  And also look at the ".addLinkButton("Diagnostics","/Tools/Diagnostics"));
       }
@@ -1819,17 +1822,19 @@ function breadTest() {
   if ( is_file("/boot/config/plugins/flash.remount.plg") )
     return;
 
-  $flash = "sda";
+  # the name when it was mounted, and the one it has now: a drive that dropped offline can come back with another name
+  $flash = preg_match('~^/dev/(\S+?)1 /boot ~m',(string)@file_get_contents("/proc/mounts"),$boot) ? [$boot[1]] : [];
   foreach ( @my_parse_ini_file($fixPaths['disks.ini'],true) ?: [] as $disk ) {
-    if ( ($disk['type'] ?? "") == "Flash" && ($disk['device'] ?? "") ) $flash = $disk['device'];
+    if ( ($disk['type'] ?? "") == "Flash" && ($disk['device'] ?? "") ) $flash[] = $disk['device'];
   }
+  $flash = implode("|",array_map("preg_quote",$flash ?: ["sda"]));
   $foundFlag = false;
   $syslogs = dirContents("/var/log");
   foreach ($syslogs as $syslog) {
     if ( startsWith($syslog,"syslog") ) {
       foreach (logline($syslog) as $logline) {
         if ( strpos($logline,"Directory bread") ) {
-          if ( strpos($logline,"({$flash}1)") ) {
+          if ( preg_match("~\(($flash)1\)~",$logline) ) {
             addError("Directory Bread Errors found","Directory Bread errors have been found.  This usually means (assuming that your flash drive didn't physically come disconnected) that your flash drive has dropped offline.  The most common solution to this is to try a different USB controller for your flash drive (USB2<-->USB3)","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098743");
             $foundFlag = true;
             break;
@@ -2301,13 +2306,21 @@ function legacyVFIO() {
   }
 }
 
+# network.ini keeps the settings of a port that is shut down or no longer there
+function nicUp($number) {
+  foreach (["br","bond","eth"] as $kind) {   # the outermost one has the address
+    if ( is_dir("/sys/class/net/$kind$number") ) return trim(@file_get_contents("/sys/class/net/$kind$number/operstate")) != "down";
+  }
+  return false;
+}
+
 function getNics () {
   $eths = [];
   for ($i=0; $i<10; $i++) {
     $ethi="eth".$i; // $ethi is a string
     global $$ethi;
     $eth=$$ethi;    // $eth is an array
-    if (!empty($eth)) {
+    if (!empty($eth) && nicUp($i)) {
       array_push($eths, $ethi);
     }
   }
@@ -2331,6 +2344,9 @@ function checkBonding () {
     $eth=$$ethi;
     if (($eth["BONDING"] ?? "") === "yes") {
       if (is_numeric($eth["BONDING_MODE"] ?? "") && in_array((int)$eth["BONDING_MODE"], $complexBond)) {
+        # with 802.3ad the switch tells its address, unless it is not configured for it
+        $bond = @file_get_contents("/proc/net/bonding/".str_replace("eth","bond",$ethi));
+        if ( $eth["BONDING_MODE"] == 4 && preg_match('/Partner Mac Address: *(?!00:00:00:00:00:00)[0-9a-f:]{17}/i',(string)$bond) ) continue;
         addWarning("Complex bonding mode on $ethi","You have configured $ethi with a bonding mode that requires additional configuration on your network switch. If your switch is not configured to support this mode you should change $ethi to the default bonding mode of 'active-backup'. If your switch is properly configured you can ignore this warning. ".addLinkButton("Network Settings","/Settings/NetworkSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1100015");
       }
     }
@@ -2355,8 +2371,9 @@ function checkSameNetwork() {
     if ($network4) {
       if ( isset($networks4[$network4]) ) {
         $othernic=$networks4[$network4];
-        if (($eth["BONDNICS"] ?? "") && strpos($eth["BONDNICS"].",", $othernic.",") > -1) {
-          // both nics are part of the same bond, is probably ok
+        $members = function($nic) { return explode(",",($GLOBALS[$nic]["BONDNICS"] ?? "").",".($GLOBALS[$nic]["BRNICS"] ?? "")); };
+        if (in_array($othernic,$members($ethi)) || in_array($ethi,$members($othernic))) {
+          // both nics are part of the same bond or bridge, is probably ok
         } else {
           addError("Multiple NICs on the same IPv4 network","$othernic and $ethi both have IP addresses on the $network4 network. This is rarely a valid configuration. ".addLinkButton("Network Settings","/Settings/NetworkSettings"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1100014");
         }
@@ -2505,7 +2522,7 @@ function testTLD() {
       // warn if servername.TLD does not resolve correctly
       if (!$ip) {
         addWarning("Missing DNS entry for host", "Using DNS server {$dnsserver}, Unraid is unable to resolve '{$expected_host}'. If this url resolves for your client computers using a different DNS server, you can probably ignore this warning. Otherwise, you should set your TLD to 'local' or add a DNS entry for '{$expected_host}' that points to {$internalip}.  The local TLD can be adjusted here:   ".addLinkButton("Management Settings","Settings/ManagementAccess"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1099984");
-      } elseif ($internalip != $ip) {
+      } elseif (! in_array($internalip,array_column($result,'ip'))) {
         addWarning("Wrong DNS entry for host", "Using DNS server {$dnsserver}, the DNS entry for '{$expected_host}' resolves to {$ip}. If this url resolves correctly for your client computers using a different DNS server, you can probably ignore this warning. Otherwise, you should ensure that it resolves to {$internalip}.","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/page/2/?tab=comments#comment-1099984");
       }
     }
@@ -2576,7 +2593,9 @@ function testDockerOptsIp() {
       $addresses[] = is_array($ip) ? $ip[0] : $ip;
     }
     $addresses = array_values(array_filter($addresses));
-    if ($addresses && ! in_array($dockerOptIp,$addresses)) {
+    exec("ip -4 -br addr show scope global 2>/dev/null",$all);
+    preg_match_all('~\s(\d+\.\d+\.\d+\.\d+)/~',implode("\n",$all),$others);
+    if ($addresses && ! in_array($dockerOptIp,array_merge($addresses,$others[1]))) {
       $internalip = $addresses[0];
       addWarning("Docker Opts IP issue", "DOCKER_OPTS in /boot/config/docker.cfg references IP $dockerOptIp, it should probably reference $internalip instead (or completely remove the reference altogether).  This has to be done via a manual edit of the docker.cfg file on the flash drive");
     }

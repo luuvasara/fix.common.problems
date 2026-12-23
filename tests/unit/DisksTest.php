@@ -221,6 +221,14 @@ test("scheduledParityChecks: a schedule that was never set does not matter witho
   scheduledParityChecks();
   reportsNothing();
 });
+test("missingDisksPresent: a parity disk that was removed on purpose",function() {
+  disksIni(["parity"=>["type"=>"Parity","status"=>"DISK_NP_DSBL","id"=>"","idSb"=>"WDC_OLD"]]);
+  missingDisksPresent();
+  reportsNothing();
+  disksIni(["parity"=>["type"=>"Parity","status"=>"DISK_NP_MISSING","id"=>"","idSb"=>"WDC_OLD"]]);
+  missingDisksPresent();
+  reports("error: parity (WDC_OLD) is missing");
+});
 test("missingDisksPresent: an empty slot is no missing disk",function() {
   disksIni(["disk1"=>["status"=>"DISK_NP","id"=>"","idSb"=>""],"disk2"=>["status"=>"DISK_NP","id"=>""],"disk3"=>["status"=>"DISK_NP_MISSING","id"=>"","idSb"=>""]]);
   missingDisksPresent();

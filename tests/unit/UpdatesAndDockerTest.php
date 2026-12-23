@@ -146,6 +146,11 @@ test("pluginsUpToDate: the final release is newer than its test version, and not
     same($count,count($GLOBALS['warnings']),"$installed, $new");
   }
 });
+test("pluginsUpToDate: an Unraid file that cannot be read is no update",function() {
+  Server::file("/var/log/plugins/unRAIDServer.plg","broken");
+  pluginsUpToDate();
+  reportsNothing();
+});
 test("pluginsUpToDate: Unraid 6.12.10 is newer than 6.12.8",function() {
   $GLOBALS['unRaidVersion'] = "6.12.8";
   Server::ini("/etc/unraid-version",["version"=>"6.12.8"]);

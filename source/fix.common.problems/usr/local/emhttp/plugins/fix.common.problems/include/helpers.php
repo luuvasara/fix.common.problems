@@ -256,7 +256,7 @@ function checkPluginUpdate($filename) {
     }
   }
   # plugin versions are dates, also with a letter behind them; the one of Unraid has numbers such as 6.12.10
-  $newer = $filename == "unRAIDServer.plg" ? version_compare($installedVersion,$upgradeVersion,"<") : $installedVersion < $upgradeVersion;
+  $newer = $filename == "unRAIDServer.plg" ? $installedVersion && version_compare($installedVersion,$upgradeVersion,"<") : $installedVersion < $upgradeVersion;
   if ( $newer ) {
     $unRaid = plugin("unRAID","/tmp/plugins/$filename");
     if ( $unRaid === false || version_compare($unRaidVersion,$unRaid,">=") ) {

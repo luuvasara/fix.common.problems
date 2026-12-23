@@ -99,6 +99,7 @@ function networkScan($known,$check) {
   $nics = ["eth0"=>["BONDING"=>"no","PROTOCOL:0"=>"ipv4","IPADDR:0"=>"192.168.1.10","NETMASK:0"=>"255.255.255.0","DNS_SERVER1"=>"192.168.1.1"]];
   Server::ini("/var/local/emhttp/network.ini",$nics);
   Server::ini("/var/local/emhttp/var.ini",["NAME"=>"Tower","LOCAL_TLD"=>"home","USE_SSL"=>"no","mdState"=>"STARTED"]);
+  Server::file("/sys/class/net/eth0/operstate","up\n");
   unset($GLOBALS['eth0']);
   if ( $known ) $GLOBALS['eth0'] = $nics['eth0'];
   scan([],$check);

@@ -8,16 +8,19 @@ require PLUGIN."/include/tests.php";
 # One section of network.ini
 function nic($settings=[]) {
   return $settings + ["DHCP_KEEPRESOLV"=>"no","DNS_SERVER1"=>"192.168.1.1","DNS_SERVER2"=>"","DHCP6_KEEPRESOLV"=>"no","BONDING"=>"no","BONDNAME"=>"","BONDNICS"=>"",
-    "BONDING_MODE"=>"1","BONDING_MIIMON"=>"100","BRIDGING"=>"yes","BRNAME"=>"br0","BRNICS"=>"eth0","BRSTP"=>"0","BRFD"=>"0","DESCRIPTION:0"=>"","PROTOCOL:0"=>"ipv4",
+    "BONDING_MODE"=>"1","BONDING_MIIMON"=>"100","BRIDGING"=>"yes","BRNAME"=>"br0","BRNICS"=>"","BRSTP"=>"0","BRFD"=>"0","DESCRIPTION:0"=>"","PROTOCOL:0"=>"ipv4",
     "USE_DHCP:0"=>"yes","IPADDR:0"=>"","NETMASK:0"=>"","GATEWAY:0"=>"","METRIC:0"=>"","USE_DHCP6:0"=>"","IPADDR6:0"=>"","NETMASK6:0"=>"","MTU"=>"","TYPE"=>"access"];
 }
 function address($ip,$mask="255.255.255.0") { return ["IPADDR:0"=>$ip,"NETMASK:0"=>$mask]; }
 
-# The interfaces, in network.ini and as the global variables $eth0, $eth1, ... that the checks read.  A scan does not set those: see ScanTest.php
+# The interfaces, in network.ini and as the global variables $eth0, $eth1, ... that scan.php makes of it.  They are up, see port()
+function port($name,$state="up") { Server::file("/sys/class/net/$name/operstate","$state\n"); }
 function nics($nics) {
+  foreach ( $nics as $name => &$nic ) if ( ($nic["BRNICS"] ?? "") === "" ) $nic["BRNICS"] = $name;   # a bridge has its own port
+  unset($nic);
   for ( $i = 0; $i < 10; $i++ ) unset($GLOBALS["eth$i"]);
   Server::ini("/var/local/emhttp/network.ini",$nics);
-  foreach ( $nics as $name => $nic ) $GLOBALS[$name] = $nic;
+  foreach ( $nics as $name => $nic ) { $GLOBALS[$name] = $nic; port($name); }
 }
 
 test("getNics: lists the interfaces that are configured",function() {
@@ -27,7 +30,49 @@ test("getNics: lists the interfaces that are configured",function() {
   same([],getNics());
 });
 
+test("getNics: a port that is shut down, or a card that is no longer there",function() {
+  nics(["eth0"=>nic(),"eth1"=>nic(),"eth2"=>nic(),"eth3"=>nic(),"eth4"=>nic()]);
+  port("eth1","down");
+  unlink("/sys/class/net/eth2/operstate"); rmdir("/sys/class/net/eth2");
+  port("eth3","unknown");
+  port("br4","down");
+  same(["eth0","eth3"],getNics());
+});
+test("checkSameNetwork: a port that is shut down keeps its address in the settings",function() {
+  nics(["eth0"=>nic(address("192.168.1.10")),"eth1"=>nic(address("192.168.1.11"))]);
+  port("eth1","down");
+  checkSameNetwork();
+  reportsNothing();
+  port("eth1");
+  checkSameNetwork();
+  reports("error: Multiple NICs on the same IPv4 network");
+});
+test("checkSameNetwork: members of one bond or bridge, whichever has the list",function() {
+  foreach ( ["BONDNICS","BRNICS"] as $list ) foreach ( ["eth0","eth1"] as $owner ) {
+    $nics = ["eth0"=>nic(["BRNICS"=>""] + address("192.168.1.10")),"eth1"=>nic(["BRNICS"=>""] + address("192.168.1.11"))];
+    $nics[$owner][$list] = "eth0,eth1";
+    nics($nics);
+    checkSameNetwork();
+  }
+  reportsNothing();
+});
+
 # ---- checkBonding ----
+
+test("checkBonding: 802.3ad is fine when the switch answers",function() {
+  nics(["eth0"=>nic(["BONDING"=>"yes","BONDING_MODE"=>"4"])]);
+  $bond = function($mac) { Server::file("/proc/net/bonding/bond0","Bonding Mode: IEEE 802.3ad Dynamic link aggregation\n802.3ad info\n\tPartner Mac Address: $mac\n"); };
+  $bond("d8:b3:70:12:34:56");
+  checkBonding();
+  reportsNothing();
+  $bond("00:00:00:00:00:00");
+  checkBonding();
+  reports("warning: Complex bonding mode on eth0");
+  $GLOBALS['eth0']['BONDING_MODE'] = "2"; $GLOBALS['warnings'] = [];
+  $bond("d8:b3:70:12:34:56");
+  checkBonding();
+  reports("warning: Complex bonding mode on eth0");
+});
 
 test("checkBonding: modes that need no configuration of the switch",function() {
   foreach ( ["1","5","6"] as $mode ) {
@@ -202,6 +247,14 @@ test("testTLD: no DNS check while eth0 has no address",function() {
   reportsNothing();
 });
 
+test("testTLD: a name with several addresses, in any order",function() {
+  tower(["LOCAL_TLD"=>"lan"]);
+  foreach ( [["192.168.1.10","192.168.2.10"],["192.168.2.10","192.168.1.10"]] as $answer ) { Server::$dns = ["Tower.lan"=>$answer]; testTLD(); }
+  reportsNothing();
+  Server::$dns = ["Tower.lan"=>["192.168.2.10","192.168.3.10"]];
+  testTLD();
+  reports("warning: Wrong DNS entry for host");
+});
 test("testTLD: nothing before 6.9.0",function() {
   tower(["LOCAL_TLD"=>""]);
   $GLOBALS['unRaidVersion'] = "6.8.3";
@@ -309,6 +362,15 @@ test("testDockerOptsIp: an address of another server, also with bridging",functi
   testDockerOptsIp();
   reports("warning: Docker Opts IP issue");
   contains("192.168.1.10",suggestion("Docker Opts"));
+});
+test("testDockerOptsIp: the address of another interface of this server",function() {
+  dockerOptions("--ip=192.168.2.10",["br0"=>"192.168.1.10"]);
+  Server::command("ip -4 -br addr show scope global",["br0              UP             192.168.1.10/24 ","br1              UP             192.168.2.10/24 "]);
+  testDockerOptsIp();
+  reportsNothing();
+  dockerOptions("--ip=192.168.2.1",["br0"=>"192.168.1.10"]);
+  testDockerOptsIp();
+  reports("warning: Docker Opts IP issue");
 });
 test("testDockerOptsIp: nothing to compare with",function() {
   dockerOptions("--ip=192.168.1.99",[]);

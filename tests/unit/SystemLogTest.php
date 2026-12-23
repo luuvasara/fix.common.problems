@@ -280,6 +280,19 @@ test("breadTest: not when the flash remount plugin is installed",function() {
   breadTest();
   reportsNothing();
 });
+test("breadTest: a flash drive that came back with another name",function() {
+  Server::disks(["flash"=>["device"=>"sdf","type"=>"Flash","fsType"=>"vfat"]]);
+  Server::file("/proc/mounts","rootfs / rootfs rw 0 0\n/dev/sdc1 /boot vfat rw,noatime 0 0\n");
+  logLines(BREAD);
+  breadTest();
+  reportsNothing();
+  foreach ( ["sdc1","sdf1"] as $partition ) {
+    $GLOBALS['errors'] = [];
+    logLines(str_replace("sda1",$partition,BREAD));
+    breadTest();
+    reports("error: Directory Bread Errors found");
+  }
+});
 test("breadTest: a flash drive that is not sda",function() {
   forEachCase(["sda","sdb"],function($device) {
     Server::disks(["flash"=>["device"=>$device,"type"=>"Flash","fsType"=>"vfat"]]);
