@@ -218,8 +218,17 @@ test("testTLD: characters and length",function() {
   tower(["LOCAL_TLD"=>"my_home"]);          testTLD(); reports($title,$title,$title);
 });
 
-test("testTLD: the shortest and the longest name, and one with a hyphen",function() {
-  foreach ( ["io",str_repeat("a",63),"My-Home2.example.com"] as $tld ) {
+test("testTLD: every part of a longer name is checked",function() {
+  $long = str_repeat(str_repeat("a",49).".",5);   # 250 characters
+  foreach ( ["a.b","home.my_domain.com","home..com",".home","my home.com","home.".str_repeat("a",64).".com","{$long}com"] as $tld ) {
+    $GLOBALS['warnings'] = [];
+    tower(["LOCAL_TLD"=>$tld]);
+    testTLD();
+    reports("warning: Invalid characters in TLD");
+  }
+});
+test("testTLD: the shortest and the longest name, one with a hyphen, and longer ones",function() {
+  foreach ( ["io",str_repeat("a",63),"My-Home2.example.com","a.example.com","a.b.c.example.com","example.com."] as $tld ) {
     tower(["LOCAL_TLD"=>$tld]);
     Server::$dns["Tower.$tld"] = ["192.168.1.10"];
     testTLD();

@@ -2504,11 +2504,12 @@ function testTLD() {
     }
   }
 
-  $TLDmain = explode(".",trim($unRaidVars['LOCAL_TLD']))[0];
+  # every part between the dots can have 1 to 63 characters, the last one at least 2
+  $validTLD = preg_match('/^([a-z0-9-]{1,63}\.)*[a-z0-9-]{2,63}\.?$/iD',trim($unRaidVars['LOCAL_TLD'])) && strlen($expected_host) <= 253;
   if ( !$unRaidVars['LOCAL_TLD'] )
     addWarning("Blank TLD","The TLD set within Settings - Management settings is blank.  This should be set to 'local' or an actual domain name.  (A blank entry is only valid if both NetBIOS and SMBv1 are both enabled.  Due to security issues, SMBv1 is deprecated and/or disabled in modern operating systems, including Windows)  Fix this here:  ".addLinkButton(" Management Settings","Settings/ManagementAccess"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1099981");
-  elseif (strlen($TLDmain) < 2 || strlen($TLDmain) > 63 || preg_match("/[^a-zA-Z0-9\-]+/m",$TLDmain) )
-    addWarning("Invalid characters in TLD","Invalid characters found in TLD.  Minimum 2 characters, maximum 63, Only a-z, A-Z, 0-9 and - (hyphen) allowed.  Fix it here:  ".addLinkButton("Management Settings","Settings/ManagementAccess"));
+  elseif ( ! $validTLD )
+    addWarning("Invalid characters in TLD","Invalid characters found in TLD, or it is too short or too long.  Only a-z, A-Z, 0-9 and - (hyphen) are allowed, with dots between the parts of a longer name.  Each part can have up to 63 characters, and the last part needs at least 2.  Fix it here:  ".addLinkButton("Management Settings","Settings/ManagementAccess"));
   elseif ( strtolower($unRaidVars['LOCAL_TLD']) != "local" ) {
     // when TLD is "local", mdns is used for name resolution
     // if TLD is something else, then ensure there is a DNS record that resolves correctly
