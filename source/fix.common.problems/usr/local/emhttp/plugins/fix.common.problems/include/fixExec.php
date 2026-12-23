@@ -25,7 +25,7 @@ function displayErrors() {
     $o .=  "<tr><td><b>No errors found</b>";
   } else {
     foreach ($errors as $error) {
-      $o .= "<tr><td>".$error['error']."</td><td>".$error['suggestion']."</td>";
+      $o .= "<tr><td>".safeHTML($error['error'])."</td><td>".safeHTML($error['suggestion'])."</td>";
       $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Error' onclick='ignoreError(".jsArg(ignoreKey($error['error'])).",&quot;error&quot;,this.id);'></td></tr>";
     }
   }
@@ -37,7 +37,7 @@ function displayErrors() {
     $o .= "<tr><td><b>No Warnings found</b>";
   } else {
     foreach ($warnings as $warning) {
-      $o .= "<tr><td>".$warning['error']."</td><td>".$warning['suggestion']."</td>";
+      $o .= "<tr><td>".safeHTML($warning['error'])."</td><td>".safeHTML($warning['suggestion'])."</td>";
       $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Warning' onclick='ignoreError(".jsArg(ignoreKey($warning['error'])).",&quot;warning&quot;,this.id);'></td></tr>";
     }
   }
@@ -47,7 +47,7 @@ function displayErrors() {
     $o .= "<table class='tablesorter'>";
     $o .= "<thead><th width='25%'>Other Comments</th><th width='60%'>Comments</th><th></thead>";
     foreach ($others as $other) {
-      $o .= "<tr><td>".$other['error']."</td><td>".$other['suggestion']."</td>";      
+      $o .= "<tr><td>".safeHTML($other['error'])."</td><td>".safeHTML($other['suggestion'])."</td>";      
       $o .= "<td><input type='button' id='".mt_rand()."' value='Ignore Comment' onclick='ignoreError(".jsArg(ignoreKey($other['error'])).",&quot;other comment&quot;,this.id);'></td></tr>";
     }
     $o .= "</table>";
@@ -57,7 +57,7 @@ function displayErrors() {
     $o .= "<table class='tablesorter'>";
     $o .= "<thead><th width='25%'>Ignored Errors & Warnings</th><th width='60%'>Suggested Fix</th><th></th></thead>";
     foreach ($ignored as $ignore) {
-      $o .= "<tr><td>".$ignore['error']."</td><td>".$ignore['suggestion']."</td>";
+      $o .= "<tr><td>".safeHTML($ignore['error'])."</td><td>".safeHTML($ignore['suggestion'])."</td>";
       $o .= "<td><input type='button' id='".mt_rand()."' value='Monitor Warning / Error' onclick='readdError(".jsArg(ignoreKey($ignore['error'])).",this.id);';></td></tr>";
     }
     $o .= "</table>";

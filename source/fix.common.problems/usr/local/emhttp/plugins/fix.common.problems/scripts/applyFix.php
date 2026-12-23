@@ -21,7 +21,7 @@ function xml_encode($string) {
 }
 
 function error($msg) {
-  echo Markdown("**ERROR:** ".$msg);
+  echo Markdown("**ERROR:** ").htmlspecialchars($msg,ENT_QUOTES|ENT_SUBSTITUTE);
   return -1;
 }
 
@@ -42,9 +42,9 @@ function fixTemplateURL($template, $url) {
 	$url = str_replace(" ","%20",$url);
 
   echo Markdown("### Template to fix:");
-  echo Markdown("`".$template."`");
+  echo "<p><code>".htmlspecialchars($template,ENT_QUOTES|ENT_SUBSTITUTE)."</code></p>";
   echo Markdown("### New template URL:");
-  echo Markdown("`".$url."`");
+  echo "<p><code>".htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE)."</code></p>";
   echo Markdown("---");
 
   echo Markdown("Loading template...");

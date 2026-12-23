@@ -35,6 +35,7 @@ function echoResult($string) {
   global $fixPaths;
   
   echo $string;
+  $string = safeHTML($string,false);
 	$string = str_replace("\n","<br>",$string);
 	$string = str_replace(" ","&nbsp;",$string);
   file_put_contents($fixPaths['extendedLog'],"<tt>$string</tt>",FILE_APPEND);

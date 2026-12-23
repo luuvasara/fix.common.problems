@@ -242,7 +242,7 @@ $(function() {
   $("#hacksPerDay").val("<?=$settings['hacksPerDay']?>");
   $("#logIgnored").val("<?=$settings['logIgnored']?>");
   $("#dockerContainerCheck").val("<?=$settings['dockerContainerCheck']?>");
-  $("#excludedPerms").val("<?=$settings['excludedPerms'] ?? ""?>");
+  $("#excludedPerms").val(<?=json_encode((string)($settings['excludedPerms'] ?? ""),JSON_HEX_TAG|JSON_INVALID_UTF8_SUBSTITUTE)?>);
 
   if ( "<?=$troubleshoot?>" ) {
     $("#troubleshoot").prop("disabled",true);

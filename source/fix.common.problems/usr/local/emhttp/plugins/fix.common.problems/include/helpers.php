@@ -69,6 +69,42 @@ function jsArg($text) {
   return htmlspecialchars(json_encode((string)$text,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE),ENT_QUOTES);
 }
 
+###########################################################################
+# HTML of a warning or a log line for the page. Names of shares, files,   #
+# containers and so on are part of it as they are, so only the tags that  #
+# the plugin itself uses stay tags, in exactly the form it writes them.   #
+# Every other < is shown as text.                                         #
+# $links: also allow links to web sites and the buttons made by           #
+# addLinkButton(), addButton() and applyFixButton(). They all have a / or #
+# a fixed text in them that the name of a file cannot have.               #
+###########################################################################
+
+function safeHTML($html,$links=true) {
+  static $basic = null, $button = null, $link = null;
+
+  if ( ! $basic ) {
+    $basic = '~^(?:</?(?:b|i|em|strong|h2|font|br)>|<font (?:color=\'#?[a-zA-Z0-9]+\'|size=\'[0-9]\')>)$~D';
+    $link = '~^<a href=([\'"]?)(https?://[^\s\'"<>]+)\1(?: target=([\'"]?)_blank\3)?>$~Di';
+    # a string made by jsArg() that starts with $start
+    $string = function($start) {
+      return preg_quote(substr(jsArg($start),0,-strlen("&quot;")),"~").'(?:[^\'"<>&\\\\]|\\\\u[0-9a-fA-F]{4}|\\\\[\\\\/bfnrt])*&quot;';
+    };
+    $button = '~^<input type=\'button\' (?:'.
+      'value=\'[^\'"<>]*\' onclick=\'window\.location\.href='.$string("/FixProblems/").'\''.
+      '|id=\'[0-9]+\' value=\'Acknowledge Error\' onclick=\'acknowledge[a-zA-Z]+\(this\.id\);\''.
+      '|id=\'apply_fix\' value=\'Apply Fix\' onclick=\'openBox\('.$string("/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=").',&quot;Docker Application Template URL Fix&quot;,490,430\);\''.
+      ')>$~D';
+  }
+  return preg_replace_callback('~<[^<>]*>|<~',function($match) use ($links,$basic,$button,$link) {
+    $tag = $match[0];
+    if ( preg_match($basic,$tag) ) return $tag;
+    if ( $links && ($tag === "</a>" || preg_match($button,$tag)) ) return $tag;
+    if ( $links && preg_match($link,$tag,$url) ) return "<a href='{$url[2]}' target='_blank'>";
+    if ( $links && $tag === "<a href='' target='_blank'>" ) return "<a>";      # an app without a support link
+    return "&lt;".substr($tag,1);
+  },(string)$html);
+}
+
 #############################
 #                           #
 # Adds an error to the list #
@@ -157,8 +193,18 @@ function addOther($description,$action,$url="") {
 ############################################
 
 function addLinkButton($buttonName,$link) {
-  $link = str_replace("'","&quot;",$link);
-  return "<input type='button' value='$buttonName' onclick='window.location.href=&quot;/FixProblems/$link&quot;'>";
+  return "<input type='button' value='".htmlspecialchars($buttonName,ENT_QUOTES|ENT_SUBSTITUTE)."' onclick='window.location.href=".jsArg("/FixProblems/$link")."'>";
+}
+
+##############################################################
+#                                                            #
+# The button that corrects the template URL of a container   #
+#                                                            #
+##############################################################
+
+function applyFixButton($template,$url) {
+  $link = "/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=".rawurlencode((string)$template)."&url=".rawurlencode((string)$url);
+  return "<input type='button' id='apply_fix' value='Apply Fix' onclick='openBox(".jsArg($link).",&quot;Docker Application Template URL Fix&quot;,490,430);'>";
 }
 
 ########################################

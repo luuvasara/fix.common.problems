@@ -29,7 +29,7 @@ switch ($_POST['action']) {
       echo "<font color='red'>No shares will be excluded</font>";
     } 
     foreach ($excludedShares as $share) {
-      echo "<font color='red'><b>$share</b></font><br>";
+      echo "<font color='red'><b>".safeHTML($share,false)."</b></font><br>";
     }
     echo "<br>";
     break;
