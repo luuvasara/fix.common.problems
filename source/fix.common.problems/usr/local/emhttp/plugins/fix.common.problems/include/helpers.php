@@ -69,6 +69,56 @@ function jsArg($text) {
   return htmlspecialchars(json_encode((string)$text,JSON_HEX_TAG|JSON_HEX_AMP|JSON_HEX_APOS|JSON_HEX_QUOT|JSON_INVALID_UTF8_SUBSTITUTE),ENT_QUOTES);
 }
 
+###########################################################################
+# HTML of a warning for the page. Names of shares, files, containers and  #
+# so on are part of it as they are, so only the tags that the plugin      #
+# itself uses stay tags, in exactly the form it writes them. Every other  #
+# < is shown as text.                                                     #
+# $links:   also allow links to web sites                                 #
+# $buttons: also allow the buttons made by addLinkButton(), addButton()   #
+#           and applyFixButton()                                          #
+# Text from the application feed can imitate a button, so it goes through #
+# feedHTML() before it becomes part of a warning.                         #
+###########################################################################
+
+function safeHTML($html,$links=true,$buttons=true) {
+  static $basic = null, $button = null, $link = null;
+
+  if ( ! $basic ) {
+    # in a title addError() and the like have changed every ' to &#39;, also in a tag
+    $basic = '~^(?:</?(?:b|i|em|strong|h2|font|br)>|<font (?:color=(\'|&#39;)#?[a-zA-Z0-9]+\1|size=(\'|&#39;)[0-9]\2)>)$~D';
+    $link = '~^<a href=([\'"]?)(https?://[^\s\'"<>]+)\1(?: target=([\'"]?)_blank\3)?>$~Di';
+    # a string made by jsArg() that starts with $start
+    $string = function($start) {
+      return preg_quote(substr(jsArg($start),0,-strlen("&quot;")),"~").'(?:[^\'"<>&\\\\]|\\\\u[0-9a-fA-F]{4}|\\\\[\\\\/bfnrt])*&quot;';
+    };
+    $button = '~^<input type=\'button\' (?:'.
+      'value=\'[^\'"<>]*\' onclick=\'window\.location\.href='.$string("/FixProblems/").'\''.
+      '|id=\'[0-9]+\' value=\'Acknowledge Error\' onclick=\'acknowledge[a-zA-Z]+\(this\.id\);\''.
+      '|id=\'apply_fix\' value=\'Apply Fix\' onclick=\'openBox\('.$string("/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=").',&quot;Docker Application Template URL Fix&quot;,490,430\);\''.
+      ')>$~D';
+  }
+  return preg_replace_callback('~<[^<>]*>|<~',function($match) use ($links,$buttons,$basic,$button,$link) {
+    $tag = $match[0];
+    if ( preg_match($basic,$tag) ) return str_replace("&#39;","'",$tag);
+    if ( $links && $tag === "</a>" ) return $tag;
+    if ( $buttons && preg_match($button,$tag) ) return $tag;
+    if ( $links && preg_match($link,$tag,$url) ) return "<a href='{$url[2]}' target='_blank'>";
+    if ( $links && $tag === "<a href='' target='_blank'>" ) return "<a>";      # an app without a support link
+    return "&lt;".substr($tag,1);
+  },(string)$html);
+}
+
+# text from the application feed or the moderation file: links can stay, buttons not
+function feedHTML($text) {
+  return safeHTML(is_array($text) ? "" : $text,true,false);
+}
+
+# a name or an address, shown exactly as it is
+function textHTML($text) {
+  return htmlspecialchars(is_array($text) ? "" : (string)$text,ENT_QUOTES|ENT_SUBSTITUTE);
+}
+
 #############################
 #                           #
 # Adds an error to the list #
@@ -157,8 +207,18 @@ function addOther($description,$action,$url="") {
 ############################################
 
 function addLinkButton($buttonName,$link) {
-  $link = str_replace("'","&quot;",$link);
-  return "<input type='button' value='$buttonName' onclick='window.location.href=&quot;/FixProblems/$link&quot;'>";
+  return "<input type='button' value='".htmlspecialchars($buttonName,ENT_QUOTES|ENT_SUBSTITUTE)."' onclick='window.location.href=".jsArg("/FixProblems/$link")."'>";
+}
+
+##############################################################
+#                                                            #
+# The button that corrects the template URL of a container   #
+#                                                            #
+##############################################################
+
+function applyFixButton($template,$url) {
+  $link = "/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=".rawurlencode((string)$template)."&url=".rawurlencode((string)$url);
+  return "<input type='button' id='apply_fix' value='Apply Fix' onclick='openBox(".jsArg($link).",&quot;Docker Application Template URL Fix&quot;,490,430);'>";
 }
 
 ########################################
@@ -504,7 +564,7 @@ function getAppData() {
         $appData = str_replace("/mnt/$volume/","",$appData);
       }
       $pathinfo = explode("/",$appData);
-      $excludedShares[$pathinfo[0]] = $pathinfo[0]."&nbsp;&nbsp&nbsp;(<i>Found as appdata location</i>)";
+      $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Found as appdata location</i>)";
       
     }
   }  
@@ -516,7 +576,7 @@ function getAppData() {
       $sharename = str_replace("/mnt/$volume/","",$sharename);
     }
     $pathinfo = explode("/",$sharename);
-    $excludedShares[$pathinfo[0]] = $pathinfo[0]. "&nbsp;&nbsp&nbsp;(<i>Default Appdata Storage Location</i>)";
+    $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Default Appdata Storage Location</i>)";
     
   }
   $dockerFolder = ( ($dockerOptions['DOCKER_IMAGE_TYPE'] ?? false) == "folder" ) ? $dockerOptions['DOCKER_IMAGE_FILE'] : false;
@@ -525,7 +585,7 @@ function getAppData() {
       $dockerFolder = str_replace("/mnt/$volume/","",$dockerFolder);
     }
     $pathinfo = explode("/",$dockerFolder);
-    $excludedShares[$pathinfo[0]] = $pathinfo[0]."&nbsp;&nbsp&nbsp;(<i>Docker Folder share</i>)";
+    $excludedShares[$pathinfo[0]] = textHTML($pathinfo[0])."&nbsp;&nbsp&nbsp;(<i>Docker Folder share</i>)";
   
   }
   
@@ -533,7 +593,7 @@ function getAppData() {
     $backupOptions = readJsonFile("/boot/config/plugins/ca.backup/BackupOptions.json");
     $backupDestination = $backupOptions['destinationShare'];
     $backupShare = explode("/",$backupDestination);
-    $excludedShares[$backupShare[0]] = $backupShare[0]."&nbsp;&nbsp&nbsp;(Community Applications Backup Appdata Destination)";
+    $excludedShares[$backupShare[0]] = textHTML($backupShare[0])."&nbsp;&nbsp&nbsp;(Community Applications Backup Appdata Destination)";
   }
 
   return $excludedShares;  

@@ -849,10 +849,10 @@ function blacklistedPluginsInstalled() {
       $installedURL = resolveCAProxyURL(exec("/usr/local/emhttp/plugins/dynamix.plugin.manager/scripts/plugin pluginURL $pluginPath"));
       $pluginURL = getRedirectedURL($installedURL);
       if ( isset($caModeration[$pluginURL]['Blacklist']) ) {
-        addError("Blacklisted plugin <b>$plugin</b>","This plugin has been blacklisted and should no longer be used due to the following reason(s): <em><b>".$caModeration[$pluginURL]['ModeratorComment']."</b></em>  You should remove this plugin as its continued installation may cause adverse effects on your server.".addLinkButton("Plugins","/Plugins"));
+        addError("Blacklisted plugin <b>$plugin</b>","This plugin has been blacklisted and should no longer be used due to the following reason(s): <em><b>".feedHTML($caModeration[$pluginURL]['ModeratorComment'])."</b></em>  You should remove this plugin as its continued installation may cause adverse effects on your server.".addLinkButton("Plugins","/Plugins"));
       }
       if ( isset($caModeration[$pluginURL]['Deprecated']) ) {
-        addWarning("Deprecated plugin <b>$plugin</b>","This plugin has been deprecated and should no longer be used due to the following reason(s): <em><b>".$caModeration[$pluginURL]['ModeratorComment']."</b></em>  While this plugin should still be functional, it is not recommended to continue to use it.".addLinkButton("Plugins","/Plugins"));
+        addWarning("Deprecated plugin <b>$plugin</b>","This plugin has been deprecated and should no longer be used due to the following reason(s): <em><b>".feedHTML($caModeration[$pluginURL]['ModeratorComment'])."</b></em>  While this plugin should still be functional, it is not recommended to continue to use it.".addLinkButton("Plugins","/Plugins"));
       }
       if ( isset($caModeration[$pluginURL]['Blacklist']) || isset($caModeration[$pluginURL]['Deprecated']) ) continue;
       # Flags set in the plugin's own template reach the application feed but not Moderation.json
@@ -894,7 +894,7 @@ function dockerAppsChangedPorts() {
           continue;
         }
         foreach ($allApps as $app) {
-          $support = $app['Support'] ? $app['Support'] : $app['Forum'];
+          $support = textHTML($app['Support'] ? $app['Support'] : $app['Forum']);
           if ( ($app['Repository'] === str_replace(":latest","",$dockerImage) ) || ($app['Repository'] === $dockerImage) ) {
             if ( ! $app['Networking']['Mode'] ) {   # Fix for some lsio templates
               $app['Networking']['Mode'] = $app['Network'];
@@ -904,7 +904,7 @@ function dockerAppsChangedPorts() {
             }
             $mode = strtolower($app['Networking']['Mode']);
             if ( $mode != strtolower($dockerInstalled['NetworkMode']) ) {
-              addError("Docker Application <b>".$dockerInstalled['Name']."</b> is currently set up to run in <b>".$dockerInstalled['NetworkMode']."</b> mode","The template for this application specifies that the application should run in $mode mode.  <a href='$support' target='_blank'>Application Support Thread</a>  ".addLinkButton("Docker","/Docker"));
+              addError("Docker Application <b>".$dockerInstalled['Name']."</b> is currently set up to run in <b>".$dockerInstalled['NetworkMode']."</b> mode","The template for this application specifies that the application should run in ".textHTML($mode)." mode.  <a href='$support' target='_blank'>Application Support Thread</a>  ".addLinkButton("Docker","/Docker"));
             }
             if ( $mode == "host" ) { continue;}
 
@@ -1244,13 +1244,13 @@ function checkForModeration() {
       continue;
     }
     if ( isset($comments['Blacklist']) ) {
-      addWarning("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".$comments['ModeratorComment']."  Additionally, this application has been blacklisted from Community Applications for that reason.");
+      addWarning("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".feedHTML($comments['ModeratorComment'])."  Additionally, this application has been blacklisted from Community Applications for that reason.");
       continue;
     }
     if ( isset($comments['Deprecated']) ) {
-      addWarning("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".$comments['ModeratorComment']."  This application has been deprecated from Community Applications for that reason.  While still functional, it is no longer recommended to utilize it.");
+      addWarning("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".feedHTML($comments['ModeratorComment'])."  This application has been deprecated from Community Applications for that reason.  While still functional, it is no longer recommended to utilize it.");
     } else {
-      addOther("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".$comments['ModeratorComment']."");
+      addOther("Docker application <b>".$dockerApp['Name']."</b> has moderator comments listed","<b>".$dockerApp['Name']."</b> (".$dockerApp['Image'].") has the following comments: ".feedHTML($comments['ModeratorComment'])."");
     }
   }
 }
@@ -1290,7 +1290,7 @@ function pluginNotCompatible() {
             }
 
             $verMsg = $app['VerMessage'] ?? "The author (or moderators of Community Applications) of the plugin template (<b>$pluginURL</b>) has specified that this plugin is incompatible with your version of Unraid ($unRaidVersion).  You should uninstall the plugin here:";
-            addWarning("<b>$plugin</b> Not Compatible with Unraid version $unRaidVersion",$verMsg.addLinkButton("Plugins","/Plugins")." $minVer  $maxVer","https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098732");
+            addWarning("<b>$plugin</b> Not Compatible with Unraid version $unRaidVersion",feedHTML($verMsg).addLinkButton("Plugins","/Plugins").feedHTML(" $minVer  $maxVer"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098732");
           }
           break;
         }
@@ -1331,7 +1331,7 @@ function checkWebUI() {
         $defaultUI     = str_replace("&amp;","&",$defaultUI);
         $templateWebUI = str_replace("&amp;","&",$templateWebUI);
         if ( htmlspecialchars($templateWebUI) != htmlspecialchars($defaultUI) ) {
-          addWarning("Docker application <b>".$dockerApp['Name']."</b> does not have the same webUI interface as what the template author specified","The webUI the author specified is $defaultUI and the webUI you are using is $templateWebUI.  If you are specifying an absolute port (IE: <b>PORT:xxxx</b> is missing from your specified webUI address, then you will have issues should you ever have to change the host port on the docker applications settings.  In the same vein, specifying an absolute IP address in the webUI will cause issues should your servers IP address ever change.  Note that the PORT:xxxx refers to the <b>Containers</b> port, not the host port.  There may however be perfectly valid reasons to change the default webUI entry on the application.  You can fix this problem here:".addLinkButton("Docker","/Docker"));
+          addWarning("Docker application <b>".$dockerApp['Name']."</b> does not have the same webUI interface as what the template author specified","The webUI the author specified is ".textHTML($defaultUI)." and the webUI you are using is ".textHTML($templateWebUI).".  If you are specifying an absolute port (IE: <b>PORT:xxxx</b> is missing from your specified webUI address, then you will have issues should you ever have to change the host port on the docker applications settings.  In the same vein, specifying an absolute IP address in the webUI will cause issues should your servers IP address ever change.  Note that the PORT:xxxx refers to the <b>Containers</b> port, not the host port.  There may however be perfectly valid reasons to change the default webUI entry on the application.  You can fix this problem here:".addLinkButton("Docker","/Docker"));
         }
         break;
       }
@@ -1634,7 +1634,7 @@ function templateURLMissing() {
               $warning = "Template URL for docker application <b>".$dockerInstalled['Name']."</b> is not the as what the template author specified.";
             }
             if (!empty($warning)) {
-              addWarning($warning,  "The template URL the author specified is ".$app['TemplateURL'].". The template can be updated automatically with the correct URL. <input type='button' id='apply_fix' value='Apply Fix' onclick='openBox(\"/plugins/fix.common.problems/scripts/applyFix.php?cmd=templateURL&template=".$xmlfile."&url=".$app['TemplateURL']."\",\"Docker Application Template URL Fix\",490,430);'>");
+              addWarning($warning,  "The template URL the author specified is ".textHTML($app['TemplateURL']).". The template can be updated automatically with the correct URL. ".applyFixButton($xmlfile,$app['TemplateURL']));
             }
           }
         }
@@ -1917,7 +1917,7 @@ function checkDockerCompatible() {
       if ( $template['MaxVer'] ?? "" ) {
         $verMsg .= "Maximum OS Version: Unraid v{$template['MaxVer']}";
       }
-      addWarning("{$template['Name']} ({$template['Repository']}) Incompatible","{$template['Name']} has been flagged as being incompatible with your version of Unraid.  $verMsg");
+      addWarning("{$template['Name']} ({$template['Repository']}) Incompatible",feedHTML("{$template['Name']} has been flagged as being incompatible with your version of Unraid.  $verMsg"));
     }
   }
 }
@@ -2119,7 +2119,7 @@ function updatePluginSupport() {
         $dom->formatOutput = true;
         $dom->loadXML($xml->asXML());
         file_put_contents_atomic($plugin, $dom->saveXML());
-        addOther("<b>".plugin("name",$plugin)."</b> Support Updated","The support thread has been updated to {$templates[$pluginEntry]['Support']}");
+        addOther("<b>".plugin("name",$plugin)."</b> Support Updated","The support thread has been updated to ".textHTML($templates[$pluginEntry]['Support']));
       }
     }
   }
