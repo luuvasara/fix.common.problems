@@ -13,11 +13,11 @@ function nic($settings=[]) {
 }
 function address($ip,$mask="255.255.255.0") { return ["IPADDR:0"=>$ip,"NETMASK:0"=>$mask]; }
 
-# The interfaces, in network.ini and as the global variables $eth0, $eth1, ... that the checks read ($global false: only the file)
-function nics($nics,$global=true) {
+# The interfaces, in network.ini and as the global variables $eth0, $eth1, ... that the checks read.  A scan does not set those: see ScanTest.php
+function nics($nics) {
   for ( $i = 0; $i < 10; $i++ ) unset($GLOBALS["eth$i"]);
   Server::ini("/var/local/emhttp/network.ini",$nics);
-  if ( $global ) foreach ( $nics as $name => $nic ) $GLOBALS[$name] = $nic;
+  foreach ( $nics as $name => $nic ) $GLOBALS[$name] = $nic;
 }
 
 test("getNics: lists the interfaces that are configured",function() {
@@ -25,14 +25,6 @@ test("getNics: lists the interfaces that are configured",function() {
   same(["eth0","eth3","eth9"],getNics());
   nics([]);
   same([],getNics());
-});
-
-# scan.php never reads network.ini, and the webgui files it loads do not set $eth0 either: checkBonding, checkSameNetwork and jumboFrames see no interface
-knownBug("getNics: finds the interfaces of network.ini in a scan",'with "in a scan"',function() {
-  forEachCase(["with global variables","in a scan"],function($where) {
-    nics(["eth0"=>nic(),"eth1"=>nic()],$where != "in a scan");
-    same(["eth0","eth1"],getNics());
-  });
 });
 
 # ---- checkBonding ----
@@ -209,16 +201,6 @@ test("testTLD: no DNS check while eth0 has no address",function() {
   tower(["LOCAL_TLD"=>"home"],["eth0"=>nic()]);
   testTLD();
   reportsNothing();
-});
-
-# same cause as at getNics: $eth0 is not set in a scan, so the address of the server is unknown and the DNS is never judged
-knownBug("testTLD: checks the DNS entry in a scan",['with "in a scan"','Trying to access array offset on null'],function() {
-  forEachCase(["with global variables","in a scan"],function($where) {
-    tower(["LOCAL_TLD"=>"home"]);
-    nics(["eth0"=>nic(address("192.168.1.10"))],$where != "in a scan");
-    testTLD();
-    reports("warning: Missing DNS entry for host");
-  });
 });
 
 test("testTLD: nothing before 6.9.0",function() {

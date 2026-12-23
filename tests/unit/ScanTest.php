@@ -93,6 +93,29 @@ test("scan: the log does not mention ignored ones when there are none, or when t
   Server::json("/boot/config/plugins/fix.common.problems/ignoreList.json",["W"=>"true"]);
   scan([],function() { addWarning("W","y"); },["logIgnored"=>"yes"]); ok(! ran("not logged per user settings"));
 });
+# Neither scan.php nor the webgui files that it loads read network.ini, so the checks see no $eth0: checkBonding, checkSameNetwork and
+# jumboFrames never report anything, and testTLD does not judge the DNS entry
+function networkScan($known,$check) {
+  $nics = ["eth0"=>["BONDING"=>"no","PROTOCOL:0"=>"ipv4","IPADDR:0"=>"192.168.1.10","NETMASK:0"=>"255.255.255.0","DNS_SERVER1"=>"192.168.1.1"]];
+  Server::ini("/var/local/emhttp/network.ini",$nics);
+  Server::ini("/var/local/emhttp/var.ini",["NAME"=>"Tower","LOCAL_TLD"=>"home","USE_SSL"=>"no","mdState"=>"STARTED"]);
+  unset($GLOBALS['eth0']);
+  if ( $known ) $GLOBALS['eth0'] = $nics['eth0'];
+  scan([],$check);
+}
+knownBug("scan: the checks see the network interfaces",'with "a scan"',function() {
+  forEachCase(["the variables are set","a scan"],function($case) {
+    $found = null;
+    networkScan($case != "a scan",function() use (&$found) { $found = getNics(); });
+    same(["eth0"],$found);
+  });
+});
+knownBug("scan: testTLD checks the DNS entry",['with "a scan"','Trying to access array offset on null'],function() {
+  forEachCase(["the variables are set","a scan"],function($case) {
+    networkScan($case != "a scan","testTLD");
+    reports("warning: Missing DNS entry for host");
+  });
+});
 test("scan: tells the page how far it is",function() { scan(["1"]); ok(in_array('{"test":"100% scanCheck"}',Server::$fetched,true)); Server::$fetched = []; scan(); ok(! in_array('{"test":"100% scanCheck"}',Server::$fetched,true)); });
 test("scan: the feed is downloaded when there is none or a newer one",function() use ($feedURL,$lastURL) {
   Server::$urls[$feedURL] = json_encode(["last_updated_timestamp"=>7,"applist"=>[["Name"=>"new"]]]);

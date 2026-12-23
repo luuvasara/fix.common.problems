@@ -3,6 +3,8 @@
 # process: its variables are the global ones, exit ends only the script, and functions it defined before are left out.
 class ScriptExit extends Exception { public $status; function __construct($status=null) { parent::__construct("exit"); $this->status = $status; } }
 
+function extractGlobals($values) { foreach ( $values as $name => $value ) $GLOBALS[$name] = $value; }
+
 function runScript($file,$arguments=[]) {
   $GLOBALS['argv'] = array_merge([$file],$arguments);
   $source = preg_replace('/^#!.*\n/',"",file_get_contents(strpos($file,"/") === 0 ? $file : PLUGIN."/$file"));
@@ -25,6 +27,7 @@ function runScript($file,$arguments=[]) {
       $code .= $next === "(" ? "throw new ScriptExit" : "throw new ScriptExit()";
       continue;
     }
+    if ( $depth == 0 && $id === T_STRING && $text === "extract" ) $text = "extractGlobals";
     $code .= $text;
   }
   $run = function() use ($code,$variables) { eval(($variables ? "global ".implode(",",array_keys($variables)).";" : "")." ?>".$code); };
