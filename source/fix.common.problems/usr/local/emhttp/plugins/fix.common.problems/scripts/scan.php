@@ -10,6 +10,7 @@
 #                                      #
 ########################################
 $docroot = $docroot ?? $_SERVER['DOCUMENT_ROOT'] ?: '/usr/local/emhttp';
+ini_set("memory_limit","512M"); # the decoded application feed no longer fits in the default 256M
 
 
 require_once("/usr/local/emhttp/plugins/fix.common.problems/include/paths.php");
@@ -19,11 +20,20 @@ require_once("/usr/local/emhttp/plugins/fix.common.problems/include/tests.php");
 
 exec("mkdir -p ".$fixPaths['tempFiles']);
 
-if ( is_file($fixPaths['scanRunning']) && file_exists("/proc/".@file_get_contents($fixPaths['scanRunning'])) ) {
-	exit();
+# Only one scan at a time.  The lock ends with this process, however it ends ("e": the commands it starts do not inherit the lock)
+
+$scanLock = fopen($fixPaths['scanLock'],"ce");
+if ( $scanLock && ! flock($scanLock,LOCK_EX|LOCK_NB) ) {
+	exit(($argv[1] ?? "") == "1" ? 75 : 0);  # 75 tells the page (fixExec.php) that another scan is running
 }
 
 file_put_contents($fixPaths['scanRunning'],getmypid());
+
+# Record that this scan started.  The page lists results only after the same record says the scan also finished
+
+$previousScan = readJsonFile($fixPaths['scanStatus']);
+$scanStatus = array("pid"=>getmypid(),"started"=>time());
+writeJsonFile($fixPaths['scanStatus'],$scanStatus);
 
 libxml_use_internal_errors(true);
 
@@ -53,37 +63,53 @@ $dockerRunning                   = is_dir("/var/lib/docker/tmp");
 $unRaidVersion                   = unRaidVersion();
 
 
+# The network checks read these as $eth0, $eth1, ...
+foreach ( @my_parse_ini_file("/var/local/emhttp/network.ini",true) ?: [] as $nic => $nicSettings ) {
+	if ( preg_match('/^eth\d$/',$nic) ) $GLOBALS[$nic] = $nicSettings;
+}
+
 $fixSettings = readJsonFile($fixPaths['settings']);
 $ignoreList = readJsonFile($fixPaths['ignoreList']);
 
 if ( ! ($fixSettings['notifications'] ?? "") ) { $fixSettings['notifications'] = "all"; }
 if ( ! ($fixSettings['disableSpinUp'] ?? "") ) { $fixSettings['disableSpinUp'] = "true"; }
-if ( ! ($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
+if ( ! is_numeric($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
 if ( ! ($fixSettings['logIgnored'] ?? "") ) { $fixSettings['logIgnored'] = "yes"; }
 if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerContainerCheck'] = "true"; }
+
+if ( isset($previousScan['started']) && ! isset($previousScan['finished']) ) {
+	logger("Fix Common Problems: The previous scan did not finish");
+}
 
 # download updated appfeed if necessary
 
 publish("fixscan",json_encode(array("test"=>"Downloading Support Files"),JSON_UNESCAPED_SLASHES));
 
+# Only the timestamp of the cached feed is kept here.  The decoded feed is large, and every test that needs it reads the file itself
 if ( is_file($fixPaths['templates']) ) {
-	$templates = readJsonFile($fixPaths['templates']);
-	$updatedTime = $templates['last_updated_timestamp'];
+	$updatedTime = readJsonFile($fixPaths['templates'])['last_updated_timestamp'] ?? null;
 	$tempFile = randomFile("/tmp/fix.common.problems");
 	download_url($fixPaths['application-feed-last-updated'],$tempFile);
 	$newList = readJsonFile($tempFile);
 	@unlink($tempFile);
-	if ( ($newList['last_updated_timestamp'] ?: INF) != ($templates['last_updated_timestamp'] ?? null) ) {
-		download_url($fixPaths['application-feed'],$fixPaths['templates']);
-		$templates = readJsonFile($fixPaths['templates']);
-	}
+	$downloadFeed = ( ($newList['last_updated_timestamp'] ?? INF) != $updatedTime );
 } else {
-	download_url($fixPaths['application-feed'],$fixPaths['templates']);
-	$templates = readJsonFile($fixPaths['templates']);
+	$downloadFeed = true;
+}
+
+# A download replaces the cached feed only when it holds an application list, so a failed download leaves the last good feed for the tests
+if ( $downloadFeed ) {
+	$tempFile = $fixPaths['templates'].".new";  # always the same name: what a killed scan leaves behind is overwritten by the next download
+	download_url($fixPaths['application-feed'],$tempFile);
+	if ( empty(readJsonFile($tempFile)['applist']) || ! @rename($tempFile,$fixPaths['templates']) ) {
+		@unlink($tempFile);
+	}
 }
 
 @unlink($fixPaths['moderation']);
 download_url($fixPaths['moderationURL'],$fixPaths['moderation']);
+
+unset($templates); # large, and every test that needs the feed reads the file itself
 
 
 # start main
@@ -113,6 +139,7 @@ if ( $troubleshooting ?? false) {
 /*	"SSDinArray", Not necessary per JorgeB */
 	"pluginsUpToDate",
 	"dockerUpToDate",
+	"dockerImageUnavailable",
 	"dockerConfigUserShare",
 	"varLogFilled",
 	"dockerImageFull",
@@ -121,6 +148,7 @@ if ( $troubleshooting ?? false) {
 	"shareIncludeExcludeSet",
 	"shareIncludeExcludeSameDisk",
 	"UDmountedSlaveMode",
+	"shutdownTimeoutFit",
 	"checkNotifications",
 	"blacklistedPluginsInstalled",
 	"illegalShareName",
@@ -129,6 +157,7 @@ if ( $troubleshooting ?? false) {
 	/* "cacheFloorTests", */
 	"checkForHack",
 	"checkForModeration",
+	"templateRequiredFields",
 	"pluginNotCompatible",
 	"cacheOnlyNoCache",
 	"shareNameSameAsDiskName",
@@ -144,6 +173,7 @@ if ( $troubleshooting ?? false) {
 	"lessThan2G",
 	"checkDockerCompatible",
 	"CPUoverheat",
+	"atomC2000AVR54",
 	"statsButNoPreclear",
 	"moverLogging",
 	"phpWarnings",
@@ -154,11 +184,13 @@ if ( $troubleshooting ?? false) {
 	"writeCacheDisabled",
 	"updatePluginSupport",
 	"flashSyslog",
+	"staleScrubBalanceSchedules",
 	"sysdream",
 	"legacyVFIO",
 	"checkBonding",
 	"checkSameNetwork",
 	"jumboFrames",
+	"aspmNotDisabled",
 //	"extraPackages",
 	"authorizedKeysInGo",
 	"reservedUserName",
@@ -169,6 +201,7 @@ if ( $troubleshooting ?? false) {
 	"unknownPluginInstalled",
 	"testDockerOptsIp",
 	"wrongCachePoolFiles",
+	"nocowMismatch",
 	"corruptFlash",
 	"dockerUpdatePatch",
 	"macvlan",
@@ -176,11 +209,13 @@ if ( $troubleshooting ?? false) {
 //	"checkRealtek",
 	"macvlanfix",
 	"dockerPatch6812",
+	"networkContainerGone",
 	"oldStyleSSDTrim",
 	"syslinuxRoot",
 	"unraidPatchInstalled",
 	"TSHostMode",
-	"dockerRootShareWrite"
+	"dockerRootShareWrite",
+	"amdResetReason"
 	);
     if ( $fixSettings['dockerContainerCheck'] == "false" ) {
         $tests = array_diff($tests,['dockerUpToDate']);
@@ -228,11 +263,22 @@ if ( ! isset($errors) && ! isset($warnings) && ! isset($otherWarnings) && ! isse
 			}
 		} else {
 			if ( isset($warnings) ) {
-				if ($fixSettings['notifications'] != "errors" ) {
+				if ( ! in_array($fixSettings['notifications'],["errors","disabled"]) ) {
 					notify("Fix Common Problems - {$unRaidSettings['NAME']}","Warnings have been found with your server.({$unRaidSettings['NAME']})","Investigate at Settings / User Utilities / Fix Common Problems",$message,"warning");
 				}
 			}
 		}
 	}
+}
+
+# Last step: record that the scan finished, and which result it left.  A result that is not on disk as this scan found it leaves the scan unfinished
+
+$result = is_file($fixPaths['errors']) ? md5_file($fixPaths['errors']) : "";
+if ( $result === (isset($allErrors) ? md5(jsonFileText($allErrors)) : "") ) {
+	$scanStatus['finished'] = time();
+	$scanStatus['result'] = $result;
+	writeJsonFile($fixPaths['scanStatus'],$scanStatus);
+} else {
+	logger("Fix Common Problems: The scan result could not be saved");
 }
 ?>

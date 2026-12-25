@@ -21,7 +21,7 @@ switch ($_POST['action']) {
     if ( $settings['excludedPerms'] ) {
       $exclude = explode(",",$settings['excludedPerms']);
       foreach ($exclude as $excluded) {
-        $excludedShares[$excluded] = $excluded."&nbsp;&nbsp&nbsp;(<i>Excluded via Fix Common Problems' Settings</i>)";
+        $excludedShares[$excluded] = textHTML($excluded)."&nbsp;&nbsp&nbsp;(<i>Excluded via Fix Common Problems' Settings</i>)";
       }
     }
   
@@ -29,7 +29,7 @@ switch ($_POST['action']) {
       echo "<font color='red'>No shares will be excluded</font>";
     } 
     foreach ($excludedShares as $share) {
-      echo "<font color='red'><b>$share</b></font><br>";
+      echo "<font color='red'><b>".safeHTML($share,false,false)."</b></font><br>";
     }
     echo "<br>";
     break;

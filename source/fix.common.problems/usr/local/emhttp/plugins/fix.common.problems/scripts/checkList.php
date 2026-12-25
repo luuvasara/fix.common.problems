@@ -38,11 +38,13 @@ $checkList = "
 * Look for file system errors
 * Check if plugins are up to date (and ignore if autoupdate settings are enabled in CA)
 * Check for docker applications updates available
+* Check for docker applications whose image can no longer be pulled from its registry
 * Check individual docker application's /config mappings set to /mnt/user (should be /mnt/cache) (skipped 6.2-rc3+)
 * Check for /var/log greater than 50% full
 * Check for tmpfs greater than 75 % full
 * Check for docker image file greater than 80% full
 * Check for scheduled parity checks
+* Check for a shutdown time-out shorter than the containers and VMs may need to stop
 * Check for shares with included and excluded disks both set
 * Check for shares with both included and excluded disks having overlaps
 * Check for global share settings both included and excluded disks set
@@ -53,7 +55,7 @@ $checkList = "
 * Check for destination set for Alert level notifications
 * Check for destination set for Warning level notifications 
 * Check for email server and recipient addresses set if email notifications are selected
-* Check for plugins installed being blacklisted
+* Check for plugins installed being blacklisted or deprecated (Moderation.json and the flags in the application feed)
 * Check for plugins installed not being known to Community Applications (implies incompatible)
 * Check for ad blocker's interfering with unRaid
 * Check for illegal characters in share names
@@ -64,8 +66,10 @@ $checkList = "
 * Check for cache floor greater than cache total space
 * Check for permissions of 0777 on shares
 * Check for Hack Attacks on your server
-* Check for Moderated / Blacklisted docker applications
+* Check for Moderated / Blacklisted / Deprecated docker applications (Moderation.json and the flags in the application feed)
+* Check for docker applications whose template now has required settings with no default that are missing from the saved template
 * Check for plugins incompatible for your unRaid version
+* Check for an AMD processor reporting a fault as the reason for the last reset
 * Check for cache only shares, but no cache drive
 * Check for user shares named the same as a disk share
 * Check for extra parameters set via Repository section instead of Extra Parameters Section (docker Apps)
@@ -75,11 +79,13 @@ $checkList = "
 * Check for exhaustion of inotify watches
 * Check for SSD cache drive formatted as reiserFS (format does not support trim)
 * Check for SSD cache drive, but Dynamix SSD Trim not installed
+* Check for shares set to Copy-on-Write whose btrfs folder has the NOCOW attribute
 * Check for Marvel Based controller
 * Check for Directory Bread's (ie: flash drive disconnected)
 * Check for minimum 2G memory installed
 * Incompatible docker applications installed
 * Check for CPU overheating
+* Check for Intel Atom C2000 processors of a stepping affected by erratum AVR54
 * Check for Stats plugin installed, but Preclear Not installed
 * Mover logging enabled
 * PHP Warnings enabled via Tips and Tweaks plugin
@@ -87,8 +93,10 @@ $checkList = "
 * Check for deprecated --cpuset-cpus in extraparameters AND via CPU pinning via GUI
 * Check for collisions on CPU isolation and Docker CPU pinning (multiple collisions only)
 * Check for invalid docker template xml's
+* Check for docker applications using the network of a container that no longer exists
 * Check for write cache disabled on drives
 * Check for syslog being mirrored to flash drive
+* Check for scrub and balance schedules of a pool or disk that was removed or formatted to another file system
 * Check for UD installed but not UD+
 * Check for unRaid being mitigated against sysdream
 * Check for CA Notifications being enabled
@@ -107,6 +115,7 @@ $checkList = "
 * Check for files stored within a cache pool that isn't allowed within a share's settings
 * Check for flash drive corruption
 * Check for Date and Time on server being incorrect by significant amount
+* Check for devices that have ASPM enabled although their driver tried to switch it off
 </strong>
 ";
 echo Markdown($checkList);
