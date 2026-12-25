@@ -16,15 +16,15 @@ require_once("/usr/local/emhttp/plugins/dynamix.docker.manager/include/DockerCli
 
 
 function illegalCharacter($filename) {
-  if ( strpos($filename, '\\') != false ) { return true; }
-  if ( strpos($filename,"/") != false )   { return true; }
-  if ( strpos($filename,":") != false )   { return true; }
-  if ( strpos($filename,"*") != false )   { return true; }
-  if ( strpos($filename,"?") != false )   { return true; }
-  if ( strpos($filename,'"') != false )   { return true; }
-  if ( strpos($filename,"<") != false )   { return true; }
-  if ( strpos($filename,">") != false )   { return true; }
-  if ( strpos($filename,"|") != false )   { return true; }
+  if ( strpos($filename, '\\') !== false ) { return true; }
+  if ( strpos($filename,"/") !== false )   { return true; }
+  if ( strpos($filename,":") !== false )   { return true; }
+  if ( strpos($filename,"*") !== false )   { return true; }
+  if ( strpos($filename,"?") !== false )   { return true; }
+  if ( strpos($filename,'"') !== false )   { return true; }
+  if ( strpos($filename,"<") !== false )   { return true; }
+  if ( strpos($filename,">") !== false )   { return true; }
+  if ( strpos($filename,"|") !== false )   { return true; }
   if ( trim($filename) == "" )            { return true; }
   if ( substr($filename, -1) == "." )     { return true; }
 
@@ -35,6 +35,7 @@ function echoResult($string) {
   global $fixPaths;
   
   echo $string;
+  $string = safeHTML($string,false,false);
 	$string = str_replace("\n","<br>",$string);
 	$string = str_replace(" ","&nbsp;",$string);
   file_put_contents($fixPaths['extendedLog'],"<tt>$string</tt>",FILE_APPEND);
@@ -56,7 +57,7 @@ function scanDirectory($directory) {
     if ( $directory == "/mnt/user" )
     {
 		  if ( $excludedDirectory[$share[0]] ) continue;
-      echoResult("Processing $directory/$entry\n");
+      echoResult("Processing ".textHTML("$directory/$entry")."\n");
       file_put_contents($fixPaths['extendedStatus'],"Processing $directory/$entry");
     }
 
@@ -146,14 +147,14 @@ $settings = readJsonFile($fixPaths['settings']);
 if ( $settings['excludedPerms'] ) {
   $exclude = explode(",",$settings['excludedPerms']);
   foreach ($exclude as $excluded) {
-    $excludedDirectory[$excluded] = $excluded;
+    $excludedDirectory[$excluded] = textHTML($excluded);
   }
 }
 $dockerSettings = @parse_ini_file("/boot/config/docker.cfg");
 if ($dockerSettings) {
 	if ( is_dir($dockerSettings['DOCKER_IMAGE_FILE']) ) {
 		$path = explode("/",$dockerSettings['DOCKER_IMAGE_FILE']);
-		$excludedDirectory[$path[3]] = $path[3];
+		$excludedDirectory[$path[3]] = textHTML($path[3]);
 	}
 }
 
@@ -176,35 +177,35 @@ if ( ! is_array($errors) ) {
   if ( is_array($errors['case']) ) {
     echoResult("\n<b>The following directories exist with similar names, only differing by the 'case' which will play havoc with Windows / SMB access.  Windows does NOT support folder names only differing by their case and strange results will happen should you attempt to manipulate the folders or files</b>\n\n");
     foreach ( $errors['case'] as $error ) {
-      echoResult($error."\n");
+      echoResult(textHTML($error)."\n");
     }
     echoResult("\n");
   }
   if ( is_array($errors['dupe']) ) {
     echoResult("<b>The following files exist within the same folder on more than one disk.  This duplicated file means that only the version on the lowest numbered disk will be readable, and the others are only going to confuse unRaid and take up excess space:</b>\n\n");
     foreach ( $errors['dupe'] as $error ) {
-      echoResult($error."\n");
+      echoResult(textHTML($error)."\n");
     }    
     echoResult("\n");
   }
   if ( is_array($errors['permissions']) ) {
     echoResult("<b>The following files / folders may not be accessible to the users allowed via each Share's SMB settings.  This is often caused by wrong permissions being used on new downloads / copies by CouchPotato, Sonarr, and the like:</b>\n\n");
     foreach ( $errors['permissions'] as $error ) {
-      echoResult($error."\n");
+      echoResult(textHTML($error)."\n");
     }    
     echoResult("\n");
   }
   if ( is_array($errors['illegal']) ) {
     echoResult("<b>The following files / folders contain illegal characters in its name, which is going to confuse / cause issues with Windows / MAC systems:</b>\n\n");
     foreach ( $errors['illegal'] as $error ) {
-      echoResult($error."\n");
+      echoResult(textHTML($error)."\n");
     }    
     echoResult("\n");
   }
   if ( is_array($errors['whitespace']) ) {
     echoResult("<b>The following files / folders contain whitespace at either the beginning or the end of the file names.  This will cause issues with Windows / SMB because whitespace is disallowed at either the beginning or end of a file/folder</b>\n\n");
     foreach ( $errors['whitespace'] as $error ) {
-      echoResult($error."\n");
+      echoResult(textHTML($error)."\n");
     }    
     echoResult("\n"); 
   }

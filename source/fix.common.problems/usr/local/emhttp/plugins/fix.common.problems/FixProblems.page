@@ -62,10 +62,15 @@ function myCloseAlert() {
   swal.close();
 }
 
+// the text goes into html pop-ups
+function escapeText(text) {
+  return text.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+}
+
 function ignoreError(error,type,button) {
   swal({
     title: "Ignore "+type+"?",
-    text: "Are you sure you want to ignore this "+type+":<br><font color='red'><b>"+error+"</b></font><br>As a <em>general rule</em> this is not recommended unless you are absolutely sure about this",
+    text: "Are you sure you want to ignore this "+type+":<br><font color='red'><b>"+escapeText(error)+"</b></font><br>As a <em>general rule</em> this is not recommended unless you are absolutely sure about this",
     showConfirmButton: true,
     showCancelButton: true,
     closeOnConfirm: false,
@@ -76,7 +81,7 @@ function ignoreError(error,type,button) {
     $.post(caURL,{action:"ignoreError",error:error});
       swal({
         title: "Ignored!",
-        text: "On future scans, <font color='green'><b>"+error+"</b></font> will not generate a "+type+".  This will still however be logged in the syslog.",
+        text: "On future scans, <font color='green'><b>"+escapeText(error)+"</b></font> will not generate a "+type+".  This will still however be logged in the syslog.",
         showConfirmButton: true,
         showCancelButton: false,
         closeOnConfirm: true,
@@ -91,7 +96,7 @@ function ignoreError(error,type,button) {
 function readdError(error,button) {
   swal({
     title: "Readd This Error?",
-    text: "Are you sure you want to begin scanning for this error again:<br><font color='red'><b>"+error+"</b></font>",
+    text: "Are you sure you want to begin scanning for this error again:<br><font color='red'><b>"+escapeText(error)+"</b></font>",
     showConfirmButton: true,
     showCancelButton: true,
     closeOnConfirm: false,
@@ -102,7 +107,7 @@ function readdError(error,button) {
     $.post(caURL,{action:"readdError",error:error});
       swal({
         title: "Added!",
-        text: "On future scans, <font color='red'><b>"+error+"</b></font> will generate either a warning or an error",
+        text: "On future scans, <font color='red'><b>"+escapeText(error)+"</b></font> will generate either a warning or an error",
         showConfirmButton: true,
         showCancelButton: false,
         closeOnConfirm: true,
@@ -184,27 +189,29 @@ function checkList() {
 }
 
 var fixScan = new NchanSubscriber('/sub/fixscan');
-var fixScanCount = 0;
+var fixScanId = null;
+
+// the answer to a scan comes twice: in the channel and as the response to the request.  The first one is shown
+function scanAnswer(results) {
+	if ( ! results || ! results.errors || fixScanId === null || results.id !== fixScanId ) return;
+	fixScanId = null;
+	fixScan.stop();
+	myCloseAlert();
+	$("#settings").html(results.errors);
+	$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
+		if (timestamp) {
+			timestamp = timestamp.replace("*","");
+			$("#timestamp").html(timestamp);
+		}
+	});
+}
+
 fixScan.on('message',function(data) {
 	if (data) {
 	console.log(data);
 		var results = JSON.parse(data)
-		if ( results.errors ) {
-			if ( fixScanCount == 1 ) {
-				myCloseAlert();
-				$("#settings").html(results.errors);
-				$.post(caURL,{action:'getTimeStamp'}, function(timestamp) {
-					if (timestamp) {
-						timestamp = timestamp.replace("*","");
-						$("#timestamp").html(timestamp);
-					}
-				});
-				fixScan.stop();
-				fixScanCount = 0;
-			}
-		}
+		scanAnswer(results);
 		if ( results.test ) {
-			fixScanCount = 1;
 			$("#currentTest").html(results.test);
 		}
 	}
@@ -235,7 +242,7 @@ $(function() {
   $("#hacksPerDay").val("<?=$settings['hacksPerDay']?>");
   $("#logIgnored").val("<?=$settings['logIgnored']?>");
   $("#dockerContainerCheck").val("<?=$settings['dockerContainerCheck']?>");
-  $("#excludedPerms").val("<?=$settings['excludedPerms'] ?? ""?>");
+  $("#excludedPerms").val(<?=json_encode((string)($settings['excludedPerms'] ?? ""),JSON_HEX_TAG|JSON_INVALID_UTF8_SUBSTITUTE)?>);
 
   if ( "<?=$troubleshoot?>" ) {
     $("#troubleshoot").prop("disabled",true);
@@ -273,7 +280,14 @@ function checkExtended() {
 function rescan() {
   $("#extendedStatus").html("Scanning...");
   myAlert("Scanning","Now Scanning your system for common problems.  This may take a minute.<br><br><span id='currentTest'></span>","","",false,false,false,"warning");
-  $.post(caURL,{action:'scan'});
+  fixScanId = Date.now();
+  var id = fixScanId;
+  $.post(caURL,{action:'scan',id:id},scanAnswer,"json").fail(function() {
+    // the scan itself may still be running, so its answer in the channel is still shown when it comes
+    if ( fixScanId !== id ) return;
+    myCloseAlert();
+    $("#settings").html("<table class='tablesorter'><thead><th>No Answer</th></thead><tr><td><b>The server did not answer the scan request.</b>  Press Rescan to try again.</td></tr></table>");
+  });
 	fixScan.start();
 }
 function acknowledgeUncleanReboot(button)
@@ -337,75 +351,74 @@ function showCredits() {
 
 </script>
 <style>
-.fileTree{width:305px;max-height:150px;overflow:scroll;position:absolute;z-index:100;display:none;}
+#excludedFoldersList{display:block;width:305px;max-width:100%;max-height:150px;overflow-y:auto;margin:6px 0;}
 </style>
 <link type="text/css" rel="stylesheet" href="/webGui/styles/jquery.filetree.css">
 <a style='float:right;cursor:pointer' onclick='showCredits();'>Credits</a>
-<br>Note that certain errors due to how they are found will have an "Acknowledge" button.  Clicking the acknowledge button will prevent Fix Common Problems from finding these certain errors until the next reboot<br><br>
-<b>Errors / Warnings Listed are from the last <em>scheduled</em> scan.  Press Rescan to update with the current issues found<br></b><br>
-<div  style='width:600px;float:left;'>
-<table>
-<tr>
-  <td><b>Frequency to run background checks</b></td>
-  <td><select id='frequency' onchange='enableApply();'>
-        <option value='disabled'>Disabled</option>
-        <option value='hourly'>Hourly</option>
-        <option value='daily'>Daily</option>
-        <option value='weekly'>Weekly</option>
-        <option value='monthly'>Monthly</option>
-      </select>
-  </td>
-</tr>
-<tr>
-  <td><b>Send notifications on errors?</b></td>
-  <td><select id='notifications' onchange='enableApply();'>
-        <option value='disabled'>Disabled</option>
-        <option value='all'>All errors / Warnings</option>
-        <option value='errors'>Errors Only</option>
-      </select>
-  </td>
-</tr>
-<tr>
-  <td><b>Avoid spinning up disks for tests?</b></td>
-  <td><select id='disableSpinUp' onchange='enableApply();'>
-    <option value='false'>Always perform tests (recommended)</option>
-    <option value='true'>Skip tests on spun down disks</option>
-  </select></td>
-</tr>
-<tr>
-  <td><b>Number of allowed invalid logins per day:</b></td>
-  <td><input type='number' id='hacksPerDay' onchange='enableApply();'></td>
-</tr>
-<tr>
-  <td><b>Log Ignored Errors/Warnings?</b></td>
-  <td><select id='logIgnored' onchange='enableApply();'>
-    <option value='yes'>Yes (Recommended)</option>
-    <option value='no'>No</option>
-  </td>
-</tr>
-<tr>
-  <td><b>Check if Docker containers have updates?</b></td>
-  <td><select id='dockerContainerCheck' onchange='enableApply();'>
-    <option value='true'>Yes (default)</option>
-    <option value='false'>No</option>
-  </td>
-</tr>
-</table>
-</div>
-<div></div><div style='margin-left:540px;'>
-<b>Permission Fix Excluded On: <input type='text' id='excludedPerms'</input><br>(Docker Appdata Folders and CA backup Destination is automatically excluded)</b><br>
-<center><input type='button' value='Exclude Selected' onclick='excludeSelected();'></center>
-<div id='excludedFoldersList' style='margin-left:240px;width:305px;max-height:150px;overflow:scroll;'></div><br>
-</div>
 
-> <b>Frequency to run background checks</b> - Set to how often you would like this plugin to automatically scan your system for errors and warnings.<br>
-> <b>Send notifications on errors</b> determines under what circumstances the plugin will notify you through unRaid's notification system of any issues<br>
-> <b>Avoid spinning up disks for tests</b> - Will try and avoid certain tests on disks (notably the write check) that unRaid thinks are currently spun down<br>
-> <b>Number of allowed invalid logins per day</b> - This is the number of "grace" invalid logins allowed per day either via the local console or through SSH / Telnet (ie: you typed your password wrong)  This is used to determine if any hacking attempts are being made on your server<br>
-> <b>Check if Docker containers have updates</b> - Allows you to disable the checks (and warnings) for Docker Container/Application updates. This may be useful if you are using Docker Compose or another 3rd party tool to manage container updates<br>
+Certain errors have an "Acknowledge" button because of how they are found.  Clicking it stops Fix Common Problems from finding that error again until the next reboot.
 
+**Errors / warnings listed are from the last *scheduled* scan.  Press Rescan to update with the current issues found.**
 
-<input type='button' id='applyButton' value='Apply' onclick='apply();' disabled><input type='button' value='Rescan' onclick='rescan();'><input type='button' onclick='done();' value='Done'>
+Frequency to run background checks:
+: <select id='frequency' onchange='enableApply();'>
+  <option value='disabled'>Disabled</option>
+  <option value='hourly'>Hourly</option>
+  <option value='daily'>Daily</option>
+  <option value='weekly'>Weekly</option>
+  <option value='monthly'>Monthly</option>
+  </select>
+
+> Set to how often you would like this plugin to automatically scan your system for errors and warnings.
+
+Send notifications on errors:
+: <select id='notifications' onchange='enableApply();'>
+  <option value='disabled'>Disabled</option>
+  <option value='all'>All errors / Warnings</option>
+  <option value='errors'>Errors Only</option>
+  </select>
+
+> Determines under what circumstances the plugin will notify you of any issues through Unraid's notification system.
+
+Avoid spinning up disks for tests:
+: <select id='disableSpinUp' onchange='enableApply();'>
+  <option value='false'>Always perform tests (recommended)</option>
+  <option value='true'>Skip tests on spun down disks</option>
+  </select>
+
+> Will try to avoid certain tests (notably the write check) on disks that Unraid thinks are currently spun down.
+
+Number of allowed invalid logins per day:
+: <input type='number' id='hacksPerDay' min='0' onchange='enableApply();'>
+
+> This is the number of "grace" invalid logins allowed per day, either via the local console or through SSH / Telnet (ie: you typed your password wrong).  It is used to determine if any hacking attempts are being made on your server.
+
+Log ignored errors / warnings:
+: <select id='logIgnored' onchange='enableApply();'>
+  <option value='yes'>Yes (recommended)</option>
+  <option value='no'>No</option>
+  </select>
+
+> Determines if errors and warnings that you ignored are still written to the syslog.
+
+Check if Docker containers have updates:
+: <select id='dockerContainerCheck' onchange='enableApply();'>
+  <option value='true'>Yes (default)</option>
+  <option value='false'>No</option>
+  </select>
+
+> Allows you to disable the checks (and warnings) for Docker container / application updates.  This may be useful if you are using Docker Compose or another 3rd party tool to manage container updates.
+
+Permission fix excluded on:
+: <input type='text' id='excludedPerms' oninput='enableApply();'>
+
+> Shares that Docker Safe New Perms leaves alone, separated by commas, with no space after a comma.  "Exclude Selected" replaces this list with the shares ticked below.  The default appdata share and a Docker folder share are excluded automatically.  The appdata shares of your containers are too, but only while Docker is running.
+
+&nbsp;
+: <span id='excludedFoldersList'></span><span class='inline-block'><input type='button' value='Exclude Selected' onclick='excludeSelected();'></span>
+
+&nbsp;
+: <span class='inline-block'><input type='button' id='applyButton' value='Apply' onclick='apply();' disabled><input type='button' value='Rescan' onclick='rescan();'><input type='button' value='Done' onclick='done();'></span>
 
 <!-- 
 <br><br><span id='userOnly'>
@@ -415,16 +428,18 @@ function showCredits() {
 <center><b>Time of last scan: <span id='timestamp'></span></center></b> -->
 
 <div id="debugging"></div>
-<span id='settings'></span>
+<div id='settings'></div>
 
 <center><input type='button' value='What is checked' onclick='checkList();'></center>
 
+<div markdown="1">
 <center>
 <b>For assistance with any of the errors / warnings displayed here, please post a new topic in <a href='https://forums.unraid.net/forum/55-general-support/' target='_blank'>General Support</a></b><br>
 <b>For assistance with the plugin, including requests for additional checks, false positives, etc please post <a href='https://forums.unraid.net/topic/47266-plugin-ca-fix-common-problems/' target='_blank'>HERE</a></b>
 </center>
 
 > <center><a href='https://www.paypal.com/cgi-bin/webscr?cmd=_s-xclick&hosted_button_id=7M7CBCVU732XG' target='_blank'><img src="https://www.paypalobjects.com/en_US/i/btn/btn_donateCC_LG.gif"></a></center>
+</div>
 
 <div class="adsitem"></div>
 <script>

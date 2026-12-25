@@ -16,12 +16,8 @@ require_once "$docroot/webGui/include/Markdown.php";
 # Helpers #
 ###########
 
-function xml_encode($string) {
-  return htmlspecialchars($string, ENT_XML1, 'UTF-8');
-}
-
 function error($msg) {
-  echo Markdown("**ERROR:** ".$msg);
+  echo Markdown("**ERROR:** ").htmlspecialchars($msg,ENT_QUOTES|ENT_SUBSTITUTE);
   return -1;
 }
 
@@ -42,16 +38,16 @@ function fixTemplateURL($template, $url) {
 	$url = str_replace(" ","%20",$url);
 
   echo Markdown("### Template to fix:");
-  echo Markdown("`".$template."`");
+  echo "<p><code>".htmlspecialchars($template,ENT_QUOTES|ENT_SUBSTITUTE)."</code></p>";
   echo Markdown("### New template URL:");
-  echo Markdown("`".$url."`");
+  echo "<p><code>".htmlspecialchars($url,ENT_QUOTES|ENT_SUBSTITUTE)."</code></p>";
   echo Markdown("---");
 
   echo Markdown("Loading template...");
   $xml = simplexml_load_file($template);
 
   echo Markdown("Replacing template URL...");
-  $xml->TemplateURL = xml_encode($url);
+  $xml->TemplateURL = $url;   # SimpleXML encodes it
 
   echo Markdown("Saving template...");
   $dom = new DOMDocument('1.0');

@@ -35,10 +35,10 @@ foreach ($disks as $disk) {
       continue;
     }
     $fullpath = escapeshellarg("/mnt/".$disk['name']."/$folder");
-    if ( is_file($fullpath) ) {
+    if ( is_file("/mnt/".$disk['name']."/$folder") ) {
       continue; 
     }
-    echo "Processing $fullpath\n";
+    echo "Processing ".str_replace("<","&lt;",$fullpath)."\n";      # the log window shows HTML
     
     unset($output);
     exec("/usr/local/emhttp/webGui/scripts/newperms $fullpath");

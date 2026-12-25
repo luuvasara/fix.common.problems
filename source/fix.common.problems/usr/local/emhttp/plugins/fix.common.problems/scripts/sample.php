@@ -55,7 +55,7 @@ function addLinkButton($buttonName,$link) {
 
 function logger($string) {
   $string = str_replace("'","",$string);
-  shell_exec("logger '$string'");
+  shell_exec("logger -- ".escapeshellarg($string));
 }
 
 #######################
