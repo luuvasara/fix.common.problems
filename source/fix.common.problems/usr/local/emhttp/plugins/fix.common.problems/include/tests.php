@@ -3167,7 +3167,8 @@ function dockerRootShareWrite() {
   foreach ( my_parse_ini_file($fixPaths['disks.ini'],true) ?: [] as $disk ) {
     if ( ($disk['type'] ?? "") == "Cache" && ($disk['name'] ?? "") ) { $roots[] = preg_quote($disk['name'],"#"); }
   }
-  $shareRoot = "#^/mnt/(?:disk[0-9]+|".implode("|",$roots).")(?:/([^/]+))?#";
+  # The name has to end there: "user" is also the start of "user0", and "cache" of a pool "cache2"
+  $shareRoot = "#^/mnt/(?:disk[0-9]+|".implode("|",$roots).")(?=/|$)(?:/([^/]+))?#";
 
   # A container's own appdata (and the system share) are expected to belong to it, so they are not counted
   $dockerOptions = @my_parse_ini_file($fixPaths['docker.cfg']);
@@ -3211,7 +3212,7 @@ function dockerRootShareWrite() {
       "Every process in $name runs as root (UID 0) and it has write access to <b>".htmlspecialchars(implode(", ",array_unique($paths)))."</b>. ".
       "Files it creates there belong to root, so apps that run as the Unraid default user nobody:users (99:100) cannot change them, and SMB users may not be able to either. ".
       "For example, an unpacker that runs as root extracts files as root:root, and Sonarr then logs <em>Unable to set date of file ... Operation not permitted</em> when it imports them. ".
-      "If the image supports PUID and PGID, set them to 99 and 100; otherwise add <b>--user 99:100</b> to Extra Parameters (Advanced View). Images that switch to PUID/PGID on their own (such as linuxserver.io and binhex) are not reported. ".
+      "If the image supports PUID and PGID, set them to 99 and 100. If it does not, try <b>--user 99:100</b> in Extra Parameters (Advanced View). Some images need root while they start: if the container then does not start or does not work, take <b>--user 99:100</b> out again. Images that switch to PUID/PGID on their own (such as linuxserver.io and binhex) are not reported. ".
       "Files already written can be fixed with ".addLinkButton("Docker Safe New Permissions","/Tools/DockerSafeNewPerms").
       ($template ? " Edit the container here: ".addLinkButton("Edit $name","/Docker/UpdateContainer?xmlTemplate=edit:$template") : ""));
   }

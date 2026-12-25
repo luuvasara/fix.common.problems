@@ -94,6 +94,7 @@ $checkList = "
 * Check for collisions on CPU isolation and Docker CPU pinning (multiple collisions only)
 * Check for invalid docker template xml's
 * Check for docker applications using the network of a container that no longer exists
+* Check for docker applications that run only as root and can write to user shares
 * Check for write cache disabled on drives
 * Check for syslog being mirrored to flash drive
 * Check for scrub and balance schedules of a pool or disk that was removed or formatted to another file system

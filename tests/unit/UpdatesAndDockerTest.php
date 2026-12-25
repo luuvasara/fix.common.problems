@@ -336,6 +336,127 @@ test("UDmountedSlaveMode: the folder with all disks of Unassigned Devices",funct
   });
 });
 
+# ---- dockerRootShareWrite ----
+
+# A running container: [host path => writable], the user it is set to, and the user of each process as "docker top" prints it
+function rootContainer($name,$mounts,$user="",$uids=["0"],$topCode=0) {
+  $GLOBALS['dockerRunning'] = true;
+  Server::$ran = [];
+  $binds = [];
+  foreach ( $mounts as $source => $writable ) $binds[] = ["Type"=>"bind","Source"=>$source,"Destination"=>"/data","RW"=>$writable];
+  Server::command("docker ps -q",["0123456789ab"]);
+  Server::command("docker inspect",[json_encode("/$name")."|".json_encode($user)."|".json_encode($binds)]);
+  $lines = ["EUID                PID"];
+  foreach ( $uids as $key => $uid ) $lines[] = str_pad($uid,20).(4000 + $key);
+  Server::command("docker top '$name'",$topCode ? [] : $lines,$topCode);
+}
+function pools(...$names) { Server::disks(["disk1"=>[]] + array_fill_keys($names,["type"=>"Cache"])); }
+
+test("dockerRootShareWrite: every process is root, and a user share can be written to",function() {
+  pools("cache");
+  forEachCase(["/mnt/user/data/downloads","/mnt/user0/data","/mnt/disk1/data","/mnt/cache/data","/mnt/user","/mnt/user/","/mnt/user0"],function($path) {
+    rootContainer("app",[$path=>true],"",["0","0"]);
+    dockerRootShareWrite();
+    reports("warning: Docker application app runs as root and can write to user shares");
+    contains("<b>$path</b>",suggestion("app runs as root"));
+  });
+});
+
+test("dockerRootShareWrite: root as the configured user is root too",function() {
+  forEachCase(["0","root","0:0","root:root"],function($user) {
+    rootContainer("app",["/mnt/user/data"=>true],$user);
+    dockerRootShareWrite();
+    reports("warning: Docker application app runs as root");
+  });
+});
+
+test("dockerRootShareWrite: a container that is set to another user is left alone, and its processes are not asked for",function() {
+  forEachCase(["99:100","99","nobody","1000:0"],function($user) {
+    rootContainer("app",["/mnt/user/data"=>true],$user);
+    dockerRootShareWrite();
+    reportsNothing();
+    ok(ran("docker inspect") && ! ran("docker top"),"docker top should not run");
+  });
+});
+
+test("dockerRootShareWrite: one process that is not root is enough to leave it alone",function() {
+  forEachCase([["0","99"],["99","0"],["0","0","101"],["99"]],function($uids) {
+    rootContainer("app",["/mnt/user/data"=>true],"",$uids);
+    dockerRootShareWrite();
+    reportsNothing();
+    ok(ran("docker top"),"docker top should run");
+  });
+});
+
+test("dockerRootShareWrite: appdata, system and paths outside the user shares do not count",function() {
+  pools("cache","cache2");
+  $paths = ["/tmp","/mnt/disks/usb","/mnt/remotes/nas","/mnt/other/data"];
+  foreach ( ["user","user0","disk1","cache","cache2"] as $root ) array_push($paths,"/mnt/$root/appdata","/mnt/$root/appdata/app","/mnt/$root/system");
+  forEachCase($paths,function($path) {
+    rootContainer("app",[$path=>true]);
+    dockerRootShareWrite();
+    reportsNothing();
+  });
+});
+
+test("dockerRootShareWrite: only the paths that count are named",function() {
+  rootContainer("app",["/mnt/user0/appdata/app"=>true,"/mnt/user/films"=>false,"/mnt/user/data"=>true]);
+  dockerRootShareWrite();
+  reports("warning: Docker application app runs as root");
+  contains("write access to <b>/mnt/user/data</b>.",suggestion("app runs as root"));
+});
+
+test("dockerRootShareWrite: the appdata share has the name from the docker settings",function() {
+  Server::ini("/boot/config/docker.cfg",["DOCKER_APP_CONFIG_PATH"=>"/mnt/user/apps/"]);
+  rootContainer("app",["/mnt/user0/apps/app"=>true]);
+  dockerRootShareWrite();
+  reportsNothing();
+  rootContainer("app",["/mnt/user/appdata"=>true]);
+  dockerRootShareWrite();
+  reports("warning: Docker application app runs as root");
+});
+
+test("dockerRootShareWrite: nothing for a share that is mounted read only",function() {
+  rootContainer("app",["/mnt/user/data"=>false]);
+  dockerRootShareWrite();
+  reportsNothing();
+});
+
+test("dockerRootShareWrite: nothing when the processes cannot be read",function() {
+  forEachCase([1,124],function($code) {
+    rootContainer("app",["/mnt/user/data"=>true],"",["0"],$code);
+    dockerRootShareWrite();
+    reportsNothing();
+    ok(ran("docker top"),"docker top should run");
+  });
+});
+
+test("dockerRootShareWrite: nothing is asked when docker is off, and nothing reported without containers",function() {
+  rootContainer("app",["/mnt/user/data"=>true]);
+  $GLOBALS['dockerRunning'] = false;
+  dockerRootShareWrite();
+  reportsNothing();
+  same([],Server::$ran);
+  $GLOBALS['dockerRunning'] = true;
+  Server::command("docker ps -q",[]);
+  dockerRootShareWrite();
+  reportsNothing();
+  ok(! ran("docker inspect"),"docker inspect should not run");
+});
+
+test("dockerRootShareWrite: PUID and PGID first, and --user with the way back",function() {
+  rootContainer("app",["/mnt/user/data"=>true]);
+  dockerRootShareWrite();
+  $text = strip_tags(suggestion("app runs as root"));
+  ok(strpos($text,"PUID and PGID") < strpos($text,"--user 99:100"),"PUID and PGID come first");
+  contains("does not start or does not work, take --user 99:100 out again",$text);
+  lacks("Edit the container here",$text);
+  Server::$templates["app"] = "/boot/config/plugins/dockerMan/templates-user/my-app.xml";
+  $GLOBALS['warnings'] = [];
+  dockerRootShareWrite();
+  contains("Edit the container here",strip_tags(suggestion("app runs as root")));
+});
+
 # ---- FTPrunning ----
 
 test("FTPrunning: users are allowed to use the built in FTP server",function() {
