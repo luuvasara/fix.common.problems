@@ -59,7 +59,8 @@ class Server {
     self::ini("/etc/unraid-version",["version"=>"7.2.0"]);
     foreach ( ["errors","warnings","otherWarnings","ignored"] as $list ) unset($GLOBALS[$list]);
     $GLOBALS['ignoreList'] = [];
-    $GLOBALS['fixSettings'] = ["notifications"=>"all","disableSpinUp"=>"true","hacksPerDay"=>10,"logIgnored"=>"yes","dockerContainerCheck"=>"true"];
+    $GLOBALS['fixSettings'] = ["notifications"=>"all","disableSpinUp"=>"true","hacksPerDay"=>10,"logIgnored"=>"yes","dockerContainerCheck"=>"true",
+      "varLogWarning"=>50,"varLogError"=>80,"dockerWarning"=>80,"dockerError"=>90,"rootfsWarning"=>75,"rootfsError"=>90];
     $GLOBALS['autoUpdateOverride'] = $GLOBALS['developerMode'] = $GLOBALS['communityApplicationsInstalled'] = $GLOBALS['dockerRunning'] = $GLOBALS['fromDiagnostics'] = false;
     $GLOBALS['shareList'] = [];
     $GLOBALS['unRaidVars'] = ["mdState"=>"STARTED"];

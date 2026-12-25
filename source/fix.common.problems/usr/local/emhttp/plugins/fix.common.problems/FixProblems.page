@@ -25,6 +25,7 @@ if ( ! isset($settings['disableSpinUp']) ) { $settings['disableSpinUp'] = "true"
 if ( ! isset($settings['hacksPerDay']) ) { $settings['hacksPerDay'] = 10; }
 if ( ! isset($settings['logIgnored']) ) { $settings['logIgnored'] = "yes"; }
 if ( ! isset($settings['dockerContainerCheck']) ) { $settings['dockerContainerCheck'] = "true"; }
+$settings = array_merge($settings,fillLimits($settings));
 
 if ( is_file("/tmp/fix.common.problems/troubleshoot") ) { $troubleshoot = true; } else $troubleshoot = false;
 
@@ -242,6 +243,12 @@ $(function() {
   $("#hacksPerDay").val("<?=$settings['hacksPerDay']?>");
   $("#logIgnored").val("<?=$settings['logIgnored']?>");
   $("#dockerContainerCheck").val("<?=$settings['dockerContainerCheck']?>");
+  $("#varLogWarning").val("<?=$settings['varLogWarning']?>");
+  $("#varLogError").val("<?=$settings['varLogError']?>");
+  $("#dockerWarning").val("<?=$settings['dockerWarning']?>");
+  $("#dockerError").val("<?=$settings['dockerError']?>");
+  $("#rootfsWarning").val("<?=$settings['rootfsWarning']?>");
+  $("#rootfsError").val("<?=$settings['rootfsError']?>");
   $("#excludedPerms").val(<?=json_encode((string)($settings['excludedPerms'] ?? ""),JSON_HEX_TAG|JSON_INVALID_UTF8_SUBSTITUTE)?>);
 
   if ( "<?=$troubleshoot?>" ) {
@@ -332,7 +339,19 @@ function enableApply() {
   $("#applyButton").prop("disabled",false);
 }
 
+// the browser shows what is wrong with a limit.  An error limit below the warning limit would leave only errors, which is fine when 100 switches the warning off
+function fillLimitsValid() {
+  ["varLog","docker","rootfs"].forEach(function(name) {
+    var error = $("#"+name+"Error")[0];
+    var warning = Number($("#"+name+"Warning").val());
+    error.setCustomValidity(error.value !== "" && warning < 100 && Number(error.value) < warning ? "The error limit cannot be lower than the warning limit" : "");
+  });
+  return $(".fillLimit").toArray().every(function(limit) { return limit.reportValidity(); });
+}
+
 function apply() {
+  if ( ! fillLimitsValid() ) return;
+  $(".fillLimit").val(function(index,limit) { return Number(limit); }); // 95.0 is valid here, but not for the server
   var frequency = $("#frequency").val();
   var notifications = $("#notifications").val();
   var disableSpinUp = $("#disableSpinUp").val();
@@ -340,8 +359,14 @@ function apply() {
   var logIgnored = $("#logIgnored").val();
   var dockerContainerCheck = $("#dockerContainerCheck").val();
   var excludedPerms = $("#excludedPerms").val();
+  var varLogWarning = $("#varLogWarning").val();
+  var varLogError = $("#varLogError").val();
+  var dockerWarning = $("#dockerWarning").val();
+  var dockerError = $("#dockerError").val();
+  var rootfsWarning = $("#rootfsWarning").val();
+  var rootfsError = $("#rootfsError").val();
   
-  $.post(caURL,{action:'apply',excludedPerms:excludedPerms,logIgnored:logIgnored,frequency:frequency,notifications:notifications,disableSpinUp:disableSpinUp,hacksPerDay:hacksPerDay,dockerContainerCheck:dockerContainerCheck});
+  $.post(caURL,{action:'apply',excludedPerms:excludedPerms,logIgnored:logIgnored,frequency:frequency,notifications:notifications,disableSpinUp:disableSpinUp,hacksPerDay:hacksPerDay,dockerContainerCheck:dockerContainerCheck,varLogWarning:varLogWarning,varLogError:varLogError,dockerWarning:dockerWarning,dockerError:dockerError,rootfsWarning:rootfsWarning,rootfsError:rootfsError});
   $("#applyButton").prop("disabled",true);
 }
 
@@ -352,6 +377,7 @@ function showCredits() {
 </script>
 <style>
 #excludedFoldersList{display:block;width:305px;max-width:100%;max-height:150px;overflow-y:auto;margin:6px 0;}
+input.fillLimit{width:70px;min-width:0;margin-right:4px;}
 </style>
 <link type="text/css" rel="stylesheet" href="/webGui/styles/jquery.filetree.css">
 <a style='float:right;cursor:pointer' onclick='showCredits();'>Credits</a>
@@ -408,6 +434,21 @@ Check if Docker containers have updates:
   </select>
 
 > Allows you to disable the checks (and warnings) for Docker container / application updates.  This may be useful if you are using Docker Compose or another 3rd party tool to manage container updates.
+
+Space used in /var/log:
+: <span class='inline-block'>Warning above <input type='number' id='varLogWarning' class='fillLimit' aria-label='Warning above, percent of /var/log' min='1' max='100' required oninput='enableApply();'> % &nbsp; Error above <input type='number' id='varLogError' class='fillLimit' aria-label='Error above, percent of /var/log' min='1' max='100' required oninput='enableApply();'> %</span>
+
+> The logs are kept in memory, in a file system of their own.  When it is full, nothing more is logged, so an early warning leaves time to find what fills it.  Default: 50 and 80.  A limit of 100 is never passed, so it switches that message off.
+
+Space used by Docker:
+: <span class='inline-block'>Warning above <input type='number' id='dockerWarning' class='fillLimit' aria-label='Warning above, percent of Docker' min='1' max='100' required oninput='enableApply();'> % &nbsp; Error above <input type='number' id='dockerError' class='fillLimit' aria-label='Error above, percent of Docker' min='1' max='100' required oninput='enableApply();'> %</span>
+
+> With a Docker image file this is the use of the image.  With a Docker folder it is the use of the whole disk or pool that the folder is on.  Set the limits just above what is normal for that pool, and you are only told when it gets fuller.  Example: for a pool that is always around 95 % full, set 96 and 98.  Default: 80 and 90.
+
+Space used in rootfs:
+: <span class='inline-block'>Warning above <input type='number' id='rootfsWarning' class='fillLimit' aria-label='Warning above, percent of rootfs' min='1' max='100' required oninput='enableApply();'> % &nbsp; Error above <input type='number' id='rootfsError' class='fillLimit' aria-label='Error above, percent of rootfs' min='1' max='100' required oninput='enableApply();'> %</span>
+
+> The root file system is kept in memory.  It holds Unraid itself, /tmp and what else is not on a disk.  When it is full, plugins and the webGUI can stop working.  Default: 75 and 90.
 
 Permission fix excluded on:
 : <input type='text' id='excludedPerms' oninput='enableApply();'>

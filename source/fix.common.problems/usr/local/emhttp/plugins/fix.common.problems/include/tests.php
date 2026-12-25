@@ -609,10 +609,10 @@ function varLogFilled() {
     logger("Fix Common Problems: /var/log currently $used % full");
   }
 
-  if ( $used > 80 ) {
+  if ( $used > $fixSettings['varLogError'] ) {
     addError("<b>/var/log</b> is getting full (currently $used % used)","Either your server has an extremely long uptime, or your syslog could be potentially being spammed with error messages.  A reboot of your server will at least temporarily solve this problem, but ideally you should seek assistance in the forums and post your ".addLinkButton("Diagnostics","/Tools/Diagnostics"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098706");
   } else {
-    if ( $used > 50 ) {
+    if ( $used > $fixSettings['varLogWarning'] ) {
       addWarning("<b>/var/log</b> is getting full (currently $used % used)","Either your server has an extremely long uptime, or your syslog could be potentially being spammed with error messages.  A reboot of your server will at least temporarily solve this problem, but ideally you should seek assistance in the forums and post your ".addLinkButton("Diagnostics","/Tools/Diagnostics"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098706");
     }
   }
@@ -632,10 +632,10 @@ function dockerImageFull() {
     $status = explode(" ",$statusLine);
     $used = str_replace("%","",$status[4]);
 
-    if ( $used > 90 ) {
+    if ( $used > $fixSettings['dockerError'] ) {
       addError("<b>Docker image</b> file is getting full (currently $used % used)","You should either increase the available image size to the docker image here ".addLinkButton("Docker Settings","/Settings/DockerSettings")."or investigate the possibility of docker applications storing completed downloads / incomplete downloads / etc within the actual docker image here: ".addLinkButton("Docker","/Docker"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098699");
     } else {
-      if ( $used > 80 ) {
+      if ( $used > $fixSettings['dockerWarning'] ) {
         addWarning("<b>Docker image</b> file is getting full (currently $used % used)","You should either increase the available image size to the docker image here ".addLinkButton("Docker Settings","/Settings/DockerSettings")."or investigate the possibility of docker applications storing completed downloads / incomplete downloads / etc within the actual docker image here: ".addLinkButton("Docker","/Docker"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098699");
       }
     }
@@ -661,10 +661,10 @@ function rootfsFull() {
       logger("Fix Common Problems: rootfs (/) currently $used % full");
     }
 
-    if ( $used > 90 ) {
+    if ( $used > $fixSettings['rootfsError'] ) {
       addError("<b>Rootfs</b> file is getting full (currently $used % used)","Possibly an application is storing excessive amount of data in /tmp.  Seek assistance on the forums and post your ".addLinkButton("Diagnostics","/Tools/Diagnostics"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098710");
     } else {
-      if ( $used > 75 ) {
+      if ( $used > $fixSettings['rootfsWarning'] ) {
         addWarning("<b>Rootfs</b> file is getting full (currently $used % used)","Possibly an application is storing excessive amount of data in /tmp.  Seek assistance on the forums and post your ".addLinkButton("Diagnostics","/Tools/Diagnostics"),"https://forums.unraid.net/topic/120220-fix-common-problems-more-information/?tab=comments#comment-1098710");
       }
     }

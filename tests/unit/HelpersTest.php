@@ -91,6 +91,12 @@ test("addLinkButton: the address and the name are escaped",function() {
   ok(preg_match('/onclick=\'window\.location\.href=([^\']*)\'/',$button,$m));
   same("/FixProblems//Shares/Share?name=a'b",json_decode(html_entity_decode($m[1],ENT_QUOTES)));
 });
+test("fillLimits: whole numbers from 1 to 100, the default for anything else",function() {
+  foreach ( [[1,1],["1",1],["95",95],[100,100],["",80],[null,80],["0",80],[-5,80],[101,80],["95.5",80],["95%",80],[[95],80],["<b>",80]] as [$saved,$limit] ) {
+    same($limit,fillLimits(["dockerWarning"=>$saved])['dockerWarning'],json_encode($saved));
+  }
+  same(["varLogWarning"=>50,"varLogError"=>80,"dockerWarning"=>80,"dockerError"=>90,"rootfsWarning"=>75,"rootfsError"=>90],fillLimits(["other"=>5]));
+});
 test("applyFixButton: the template and the address arrive as they are",function() {
   $button = applyFixButton("/boot/my-a'b&c.xml","https://example.com/a b.xml?x=1&y=2");
   ok(preg_match('/openBox\((&quot;.*?&quot;),/',$button,$m));

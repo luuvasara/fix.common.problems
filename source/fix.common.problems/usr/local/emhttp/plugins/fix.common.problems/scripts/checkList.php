@@ -40,9 +40,9 @@ $checkList = "
 * Check for docker applications updates available
 * Check for docker applications whose image can no longer be pulled from its registry
 * Check individual docker application's /config mappings set to /mnt/user (should be /mnt/cache) (skipped 6.2-rc3+)
-* Check for /var/log greater than 50% full
-* Check for tmpfs greater than 75 % full
-* Check for docker image file greater than 80% full
+* Check for /var/log fuller than its limit in the settings (default 50%)
+* Check for rootfs (tmpfs) fuller than its limit in the settings (default 75%)
+* Check for docker image file, or the disk / pool of a docker folder, fuller than its limit in the settings (default 80%)
 * Check for scheduled parity checks
 * Check for a shutdown time-out shorter than the containers and VMs may need to stop
 * Check for shares with included and excluded disks both set

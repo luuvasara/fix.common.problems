@@ -145,6 +145,19 @@ foreach ( [["varLogFilled","/var/log","/var/log is getting full",50,80],["docker
     }
   });
 }
+foreach ( [["varLogFilled","/var/log","/var/log is getting full","varLog"],["dockerImageFull","/var/lib/docker","Docker image file is getting full","docker"],["rootfsFull","/","Rootfs file is getting full","rootfs"]] as [$check,$path,$title,$name] ) {
+  test("$check: the limits of the settings, higher or lower than the default",function() use ($check,$path,$title,$name) {
+    $GLOBALS['dockerRunning'] = true;
+    foreach ( [[96,98,95,null],[96,98,96,null],[96,98,97,"warning"],[96,98,98,"warning"],[96,98,99,"error"],[10,20,10,null],[10,20,11,"warning"],[10,20,21,"error"],[100,100,100,null]] as [$warning,$error,$used,$kind] ) {
+      $GLOBALS['warnings'] = $GLOBALS['errors'] = [];
+      # the other limits stay at 1, so a check that reads the wrong one fails
+      $GLOBALS['fixSettings'] = ["{$name}Warning"=>$warning,"{$name}Error"=>$error] + array_fill_keys(array_keys(fillLimits([])),1) + $GLOBALS['fixSettings'];
+      df($path,$used);
+      $check();
+      $kind ? reports("$kind: $title (currently $used % used)") : reportsNothing();
+    }
+  });
+}
 test("dockerImageFull: nothing while docker does not run",function() {
   df("/var/lib/docker",99);
   dockerImageFull();

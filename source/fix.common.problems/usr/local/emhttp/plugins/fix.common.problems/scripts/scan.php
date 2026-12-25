@@ -76,6 +76,7 @@ if ( ! ($fixSettings['disableSpinUp'] ?? "") ) { $fixSettings['disableSpinUp'] =
 if ( ! is_numeric($fixSettings['hacksPerDay'] ?? "") ) { $fixSettings['hacksPerDay'] = 10; }
 if ( ! ($fixSettings['logIgnored'] ?? "") ) { $fixSettings['logIgnored'] = "yes"; }
 if ( ! ($fixSettings['dockerContainerCheck'] ?? "") ) { $fixSettings['dockerContainerCheck'] = "true"; }
+$fixSettings = array_merge($fixSettings,fillLimits($fixSettings));
 
 if ( isset($previousScan['started']) && ! isset($previousScan['finished']) ) {
 	logger("Fix Common Problems: The previous scan did not finish");

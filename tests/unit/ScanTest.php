@@ -72,6 +72,12 @@ test("scan: settings that were never saved get their defaults",function() {
   scan([],"",[]);
   same(["all","true",10,"yes","true"],array_map(function($k) { return $GLOBALS['fixSettings'][$k]; },["notifications","disableSpinUp","hacksPerDay","logIgnored","dockerContainerCheck"]));
 });
+test("scan: limits that were never saved get their defaults, saved ones stay",function() {
+  foreach ( [[[],50,80],[["varLogWarning"=>70,"dockerWarning"=>"95"],70,95],[["varLogWarning"=>0,"dockerWarning"=>"1e1"],50,80]] as [$saved,$varLog,$docker] ) {
+    scan([],"",$saved);
+    same([$varLog,80,$docker,90,75,90],array_map(function($k) { return $GLOBALS['fixSettings'][$k]; },["varLogWarning","varLogError","dockerWarning","dockerError","rootfsWarning","rootfsError"]));
+  }
+});
 test("scan: a login limit that is empty or no number is 10",function() { foreach ( ["","x",null] as $limit ) { scan([],"",["hacksPerDay"=>$limit]); same(10,$GLOBALS['fixSettings']['hacksPerDay']); } });
 test("scan: a login limit of 0 stays 0",function() { scan([],"",["hacksPerDay"=>"0"]); same("0",$GLOBALS['fixSettings']['hacksPerDay']); });
 test("scan: the state of the server for the checks",function() {

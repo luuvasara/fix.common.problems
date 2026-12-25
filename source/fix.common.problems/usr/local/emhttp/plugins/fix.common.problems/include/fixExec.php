@@ -178,6 +178,7 @@ switch ($_POST['action']) {
     $settings['logIgnored'] = isset($_POST['logIgnored']) ? urldecode(($_POST['logIgnored'])) : "";
     $settings['dockerContainerCheck'] = isset($_POST['dockerContainerCheck']) ? urldecode(($_POST['dockerContainerCheck'])) : "";
     $settings['excludedPerms'] = isset($_POST['excludedPerms']) ? urldecode(($_POST['excludedPerms'])) : "";
+    $settings = array_merge($settings,fillLimits($_POST));
     
     writeJsonFile($fixPaths['settings'],$settings);
     exec("/usr/local/emhttp/plugins/fix.common.problems/scripts/applyFrequency.php");

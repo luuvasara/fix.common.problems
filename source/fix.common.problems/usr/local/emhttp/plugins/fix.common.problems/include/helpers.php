@@ -62,6 +62,21 @@ function isIgnored($description) {
 }
 
 ###########################################################################
+# The limits of the checks for file systems that fill up, in percent. A   #
+# limit that was never saved, or is no whole number from 1 to 100, gets   #
+# its default                                                             #
+###########################################################################
+
+function fillLimits($settings) {
+  $limits = ["varLogWarning"=>50,"varLogError"=>80,"dockerWarning"=>80,"dockerError"=>90,"rootfsWarning"=>75,"rootfsError"=>90];
+  foreach ( $limits as $name => $default ) {
+    $limit = filter_var($settings[$name] ?? "",FILTER_VALIDATE_INT,["options"=>["min_range"=>1,"max_range"=>100]]);
+    $limits[$name] = $limit === false ? $default : $limit;
+  }
+  return $limits;
+}
+
+###########################################################################
 # Text as a JavaScript string, safe inside an HTML attribute (onclick)    #
 ###########################################################################
 

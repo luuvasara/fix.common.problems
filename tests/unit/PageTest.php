@@ -85,8 +85,13 @@ test("scan: old results are not listed when the scan broke off",function() use (
 test("apply: saves the settings and applies the schedule",function() {
   $sent = ["frequency"=>"daily","notifications"=>"errors","disableSpinUp"=>"false","hacksPerDay"=>"5","logIgnored"=>"no","dockerContainerCheck"=>"false","excludedPerms"=>"a%20b,c"];
   page("apply",$sent);
-  same(["excludedPerms"=>"a b,c"] + $sent,array_merge(["excludedPerms"=>""],readJsonFile("/boot/config/plugins/fix.common.problems/settings.json")));
+  same(["excludedPerms"=>"a b,c"] + $sent + fillLimits([]),array_merge(["excludedPerms"=>""],readJsonFile("/boot/config/plugins/fix.common.problems/settings.json")));
   ok(ran("scripts/applyFrequency.php"));
+});
+test("apply: saves the limits of the file systems that fill up, and the default for one that is no percentage",function() {
+  $sent = ["varLogWarning"=>"60","varLogError"=>"","dockerWarning"=>"96","dockerError"=>"98","rootfsWarning"=>"x","rootfsError"=>"101"];
+  page("apply",$sent);
+  same(["varLogWarning"=>60,"varLogError"=>80,"dockerWarning"=>96,"dockerError"=>98,"rootfsWarning"=>75,"rootfsError"=>90],array_intersect_key(readJsonFile("/boot/config/plugins/fix.common.problems/settings.json"),$sent));
 });
 test("ignoreError and readdError: add and remove one, readdAll removes all",function() {
   $file = "/boot/config/plugins/fix.common.problems/ignoreList.json";

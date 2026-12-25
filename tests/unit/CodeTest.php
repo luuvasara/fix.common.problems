@@ -41,6 +41,14 @@ test("every setting on the page is loaded, sent and saved",function() {
     same(1,preg_match_all("/id='$name'/",$page),$name); contains("$(\"#$name\").val(<?=",str_replace('val("<?=','val(<?=',$page)); contains("$name:$name",$page); contains("\$settings['$name']",$save);
   }
 });
+test("every limit on the page is loaded and sent",function() {
+  $page = file_get_contents(PLUGIN_SOURCE."/FixProblems.page");
+  preg_match_all("/id='(\w+)' class='fillLimit'/",$page,$limits);
+  same(["varLogWarning","varLogError","dockerWarning","dockerError","rootfsWarning","rootfsError"],$limits[1]);
+  foreach ( $limits[1] as $name ) {
+    contains("$(\"#$name\").val(\"<?=\$settings['$name']?>\")",$page); contains("$name:$name",$page);
+  }
+});
 test("the plugin file can be read, and its package is in the archive",function() {
   $xml = simplexml_load_string(file_get_contents(REPO."/plugins/fix.common.problems.plg"),"SimpleXMLElement",LIBXML_NOENT);
   ok($xml !== false);
